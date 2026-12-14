@@ -10,7 +10,7 @@
     "email": "SombreleJour@users.noreply.github.com"
   },
   "homepage": "https://github.com/SombreleJour/fable-music",
-  "license": "UNLICENSED",
+  "license": "MIT",
   "type": "module",
   "main": "main/index.js",
   "engines": {

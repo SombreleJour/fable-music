@@ -2,7 +2,7 @@
 
 Client de bureau **non officiel** pour Apple Music sous Linux. Il est construit avec [Electron castLabs](https://github.com/castlabs/electron-releases), qui prend en charge le DRM Widevine, et [Svelte 5](https://svelte.dev). Il nécessite un abonnement Apple Music.
 
-> ⚠️ Projet personnel, non affilié à Apple. Il réutilise le jeton du lecteur web d'Apple et des points d'accès privés d'`amp-api` : c'est contraire aux conditions d'utilisation d'Apple, et ces points d'accès peuvent changer sans préavis. À réserver à un usage personnel, sans redistribution. La lecture passe par le DRM Widevine standard : rien n'est téléchargé ni déchiffré en dehors du lecteur.
+> ⚠️ Projet personnel, non affilié à Apple. Il réutilise le jeton du lecteur web d'Apple et des points d'accès privés d'`amp-api` : c'est contraire aux conditions d'utilisation d'Apple, et ces points d'accès peuvent changer sans préavis. Fourni tel quel, sans garantie : Apple peut le rendre inutilisable à tout moment, et chacun l'utilise sous sa propre responsabilité. Apple Music est une marque d'Apple Inc. La lecture passe par le DRM Widevine standard : rien n'est téléchargé ni déchiffré en dehors du lecteur.
 
 ## Fonctionnalités
 - **Bibliothèque** : morceaux et albums, avec filtre, cache disque et mise à jour en arrière-plan ; lecture aléatoire de toute la bibliothèque.
@@ -126,6 +126,9 @@ tests/         tests node:test
 - **Limites connues** :
   - MusicKit JS est chargé depuis le CDN d'Apple, sans vérification d'intégrité (SRI) ;
   - il n'y a pas encore de Content-Security-Policy.
+
+## Licence
+[MIT](LICENSE).
 
 ## Historique
 Voir [CHANGELOG.md](CHANGELOG.md).
