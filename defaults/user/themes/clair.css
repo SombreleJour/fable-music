@@ -1,0 +1,16 @@
+/* Thème « Clair » : fond clair, texte foncé. */
+:root {
+  color-scheme: light;
+  --color-bg: #f6f6f8;
+  --color-surface: #ffffff;
+  --color-surface-2: #eceef2;
+  --color-border: #d6d8de;
+  --color-text: #1c1c22;
+  --color-muted: #6b6b78;
+  --color-accent: #e0304a;
+  --color-accent-text: #ffffff;
+  --color-selected: rgba(224, 48, 74, 0.14);
+  --color-hover: rgba(0, 0, 0, 0.05);
+  --color-danger: #c62828;
+}
+.menu, .dialog, .queue-panel { box-shadow: 0 10px 30px rgba(0, 0, 0, 0.15); }

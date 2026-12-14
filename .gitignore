@@ -1,0 +1,23 @@
+# Dependencies and package-manager caches (all kept inside the project)
+node_modules/
+.pnpm-store/
+.pnpm-cache/
+.corepack/
+.cache/
+
+# Build output
+renderer/dist/
+dist/
+
+# Runtime data: Apple cookies and tokens, Widevine CDM, caches, logs. Never commit.
+.data/
+*.log
+
+*.tmp
+
+# Local secrets / editor noise
+.env
+.env.*
+.vscode/
+.idea/
+.DS_Store

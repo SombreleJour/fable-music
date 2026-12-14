@@ -1,0 +1,12 @@
+/* Example theme: put "theme": "exemple" in user/config.json. Saved changes apply immediately.
+   Override any variable from renderer/theme/default.css, or any selector. */
+:root {
+  --color-bg: #0e1116;
+  --color-surface: #151a21;
+  --color-surface-2: #1d242d;
+  --color-accent: #4fb3ff;
+  --color-selected: rgba(79, 179, 255, 0.22);
+  --radius: 14px;
+  --row-height: 44px;
+}
+.sidebar { backdrop-filter: blur(12px); }

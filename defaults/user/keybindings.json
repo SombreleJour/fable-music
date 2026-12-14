@@ -1,0 +1,37 @@
+{
+  "back": [
+    "Ctrl+Z",
+    "Alt+ArrowLeft"
+  ],
+  "playPause": "Space",
+  "next": "Ctrl+ArrowRight",
+  "previous": "Ctrl+ArrowLeft",
+  "selectAll": "Ctrl+A",
+  "clearSelection": "Escape",
+  "remove": [
+    "Delete",
+    "Backspace"
+  ],
+  "moveUp": "Alt+ArrowUp",
+  "moveDown": "Alt+ArrowDown",
+  "toTop": "Alt+Home",
+  "toBottom": "Alt+End",
+  "undo": "Ctrl+Alt+Z",
+  "redo": [
+    "Ctrl+Alt+Shift+Z",
+    "Ctrl+Y"
+  ],
+  "save": "Ctrl+S",
+  "search": "Ctrl+F",
+  "zoomIn": [
+    "Ctrl++",
+    "Ctrl+="
+  ],
+  "zoomOut": [
+    "Ctrl+-"
+  ],
+  "zoomReset": [
+    "Ctrl+0"
+  ],
+  "queue": "Ctrl+L"
+}

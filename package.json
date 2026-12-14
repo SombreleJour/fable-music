@@ -1,0 +1,76 @@
+{
+  "name": "fable-music",
+  "productName": "Fable Music",
+  "desktopName": "fable-music.desktop",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Client Apple Music de bureau pour Linux (non officiel).",
+  "author": {
+    "name": "SombreleJour",
+    "email": "SombreleJour@users.noreply.github.com"
+  },
+  "homepage": "https://github.com/SombreleJour/fable-music",
+  "license": "UNLICENSED",
+  "type": "module",
+  "main": "main/index.js",
+  "engines": {
+    "node": ">=20"
+  },
+  "packageManager": "pnpm@9.15.0",
+  "scripts": {
+    "build": "vite build",
+    "start": "vite build && electron .",
+    "icon": "node scripts/make-icon.mjs",
+    "dist": "vite build && electron-builder --linux",
+    "test": "node --test tests/*.test.js"
+  },
+  "dependencies": {},
+  "devDependencies": {
+    "@sveltejs/vite-plugin-svelte": "^5.0.0",
+    "electron": "github:castlabs/electron-releases#v45.5.0+wvcus",
+    "electron-builder": "^26",
+    "svelte": "^5.0.0",
+    "vite": "^6.0.0"
+  },
+  "build": {
+    "appId": "io.github.sombrelejour.fablemusic",
+    "productName": "Fable Music",
+    "electronDist": "node_modules/electron/dist",
+    "electronVersion": "45.5.0",
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "main/**",
+      "preload.cjs",
+      "renderer/dist/**",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "defaults",
+        "to": "defaults"
+      }
+    ],
+    "linux": {
+      "target": [
+        "deb",
+        "tar.gz"
+      ],
+      "executableName": "fable-music",
+      "icon": "build/icon.png",
+      "category": "Audio",
+      "synopsis": "Client Apple Music pour Linux",
+      "desktop": {
+        "entry": {
+          "StartupWMClass": "fable-music",
+          "Keywords": "music;apple;musique;"
+        }
+      }
+    },
+    "deb": {
+      "packageCategory": "sound"
+    }
+  }
+}

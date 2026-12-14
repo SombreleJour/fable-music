@@ -1,0 +1,263 @@
+<script>
+  import { onMount, onDestroy } from 'svelte';
+  import TrackList from '../components/TrackList.svelte';
+  import ContextMenu from '../components/ContextMenu.svelte';
+  import * as pl from '../api/playlists.js';
+  import {
+    withKeys, createDraft, removeKeys, moveKeys, toTop, toBottom, undo, redo, sameOrder, replaceItems,
+  } from '../lib/draft.js';
+  import { selectAll, clearSelection, pruneSelection } from '../lib/selection.js';
+  import { prefs, toast, go, reloadPlaylists, viewKeys, pinned, togglePin, unpin } from '../stores/app.js';
+  import { player, playTracks, playNext, playLater } from '../player/musickit.js';
+  import { trackMenu, addToPlaylist, newPlaylist, playShuffled, safe } from '../actions.js';
+  import { cleanMenu } from '../lib/list.js';
+  import { t, tr, confirmT } from '../i18n/index.js';
+  import { artwork, plural, date } from '../lib/format.js';
+
+  let { id } = $props();
+
+  let meta = $state(null);
+  let loaded = $state(false);
+  let progress = $state(0);
+  let loadError = $state('');
+  let draft = $state.raw(createDraft([]));
+  let saved = $state.raw([]);
+  let selection = $state.raw(clearSelection());
+  let saving = $state(false);
+  let deleted = false;
+  let saveQueued = false;
+  let timer = null;
+  let nameInput = $state('');
+  let descInput = $state('');
+  let nameEl = $state(null);
+  let descEl = $state(null);
+  let headMenu = $state(null);
+
+  let canEdit = $derived(!!meta?.attributes?.canEdit && loaded);
+  let dirty = $derived(!sameOrder(draft.items, saved));
+  let autoSave = $derived($prefs.config.autoSaveDelayMs > 0);
+  let count = $derived(selection.selected.size);
+  let minutes = $derived(Math.round(draft.items.reduce((s, t) => s + (t.attributes?.durationInMillis || 0), 0) / 60000));
+
+  onMount(async () => {
+    try {
+      meta = await pl.get(id);
+      if (!meta?.attributes?.name) throw new Error(tr('Cette playlist n’existe plus.'));
+      nameInput = meta.attributes.name;
+      descInput = meta.attributes.description?.standard ?? '';
+      // Every page is loaded before editing: the PUT replaces the whole list.
+      const items = withKeys(await pl.tracks(id, (p) => (progress = p.length)));
+      saved = items;
+      draft = createDraft(items);
+      loaded = true;
+    } catch (e) {
+      loadError = e.message;
+    }
+    viewKeys.handler = onKey;
+  });
+
+  onDestroy(() => {
+    if (viewKeys.handler === onKey) viewKeys.handler = null;
+    clearTimeout(timer);
+    if (!deleted && canEdit && dirty && (autoSave || confirmT('Enregistrer les modifications de la playlist ?'))) save();
+  });
+
+  function apply(next) {
+    if (!canEdit || next === draft) return;
+    draft = next;
+    selection = pruneSelection(selection, draft.items.map((t) => t.key));
+    clearTimeout(timer);
+    if (autoSave) timer = setTimeout(save, $prefs.config.autoSaveDelayMs);
+  }
+
+  const sameTrack = (a, b) =>
+    (a.attributes?.playParams?.catalogId || a.id) === (b.attributes?.playParams?.catalogId || b.id);
+
+  async function save() {
+    clearTimeout(timer);
+    if (!canEdit || !dirty || deleted) return;
+    if (saving) { saveQueued = true; return; }
+    saving = true;
+    const target = draft.items;
+    try {
+      await pl.replaceTracks(id, target);
+      const fresh = await pl.tracks(id);
+      if (fresh.length === target.length && fresh.every((t, i) => sameTrack(t, target[i]))) {
+        saved = target;
+      } else {
+        const items = withKeys(fresh);
+        saved = items;
+        draft = replaceItems(draft, items);
+        toast('Apple a renvoyé une liste différente : la playlist a été rechargée.', 'error');
+      }
+    } catch (e) {
+      draft = replaceItems(draft, saved);
+      toast(tr('Échec de l’enregistrement, retour au dernier état confirmé ({reason})', { reason: e.message }), 'error');
+    } finally {
+      saving = false;
+      if (saveQueued) { saveQueued = false; save(); }
+    }
+  }
+
+  const sel = () => selection.selected;
+  const selectedIdx = () => draft.items.flatMap((t, i) => (sel().has(t.key) ? [i] : []));
+  const remove = () => count && apply(removeKeys(draft, sel()));
+  function moveUp() {
+    const i = selectedIdx();
+    if (i.length && i[0] > 0) apply(moveKeys(draft, sel(), i[0] - 1));
+  }
+  function moveDown() {
+    const i = selectedIdx();
+    if (i.length && i.at(-1) < draft.items.length - 1) apply(moveKeys(draft, sel(), i.at(-1) + 2));
+  }
+
+  function onKey(action) {
+    const keys = draft.items.map((t) => t.key);
+    const map = {
+      selectAll: () => (selection = selectAll(keys)),
+      clearSelection: () => (selection = clearSelection()),
+      remove,
+      moveUp,
+      moveDown,
+      toTop: () => count && apply(toTop(draft, sel())),
+      toBottom: () => count && apply(toBottom(draft, sel())),
+      undo: () => apply(undo(draft)),
+      redo: () => apply(redo(draft)),
+      save,
+    };
+    if (!map[action]) return false;
+    map[action]();
+    return true;
+  }
+
+  function menu(tracks) {
+    if (!canEdit) return trackMenu(tracks);
+    return trackMenu(tracks, [
+      { label: 'Monter d’un cran', action: moveUp },
+      { label: 'Descendre d’un cran', action: moveDown },
+      { label: 'Mettre en haut', action: () => apply(toTop(draft, sel())) },
+      { label: 'Mettre en bas', action: () => apply(toBottom(draft, sel())) },
+      { separator: true },
+      { label: tr('Retirer de la playlist ({n})', { n: tracks.length }), danger: true, action: remove },
+    ]);
+  }
+
+  // Playlist "⋯" menu, like Apple Music's: destructive actions live here, not on the page.
+  function openHeadMenu(e) {
+    e.stopPropagation();
+    const r = e.currentTarget.getBoundingClientRect();
+    const isPinned = $pinned.includes(id);
+    const items = draft.items;
+    headMenu = {
+      x: r.left,
+      y: r.bottom + 4,
+      items: cleanMenu([
+        { label: 'Lire ensuite', action: safe(() => playNext(items)), disabled: !items.length },
+        { label: 'Lire en dernier', action: safe(() => playLater(items)), disabled: !items.length },
+        { separator: true },
+        { label: isPinned ? 'Désépingler' : '📌 Épingler', action: () => togglePin(id) },
+        { label: 'Ajouter à une autre playlist…', action: () => addToPlaylist(items), disabled: !items.length },
+        { label: 'Dupliquer la playlist…', action: () => duplicate() },
+        canEdit && { separator: true },
+        canEdit && { label: 'Renommer', action: () => nameEl?.select() },
+        canEdit && { label: 'Modifier la description', action: () => descEl?.focus() },
+        canEdit && { separator: true },
+        canEdit && { label: 'Supprimer la playlist…', danger: true, action: deletePlaylist },
+      ]),
+    };
+  }
+
+  async function duplicate() {
+    const p = await newPlaylist(draft.items, `${meta.attributes.name} (copie)`);
+    if (p?.id) go('playlist', { id: p.id });
+  }
+
+  const commitName = safe(async () => {
+    const n = nameInput.trim();
+    if (!n || n === meta.attributes.name) return void (nameInput = meta.attributes.name);
+    await pl.rename(id, n);
+    meta.attributes.name = n;
+    toast('Playlist renommée');
+    reloadPlaylists();
+  });
+
+  const commitDescription = safe(async () => {
+    const d = descInput.trim();
+    if (d === (meta.attributes.description?.standard ?? '')) return;
+    await pl.describe(id, d);
+    meta.attributes.description = { standard: d };
+    toast('Description modifiée');
+  });
+
+  const deletePlaylist = safe(async () => {
+    if (!confirmT('Supprimer définitivement « {name} » ? Cette action ne peut pas être annulée.', { name: meta.attributes.name })) return;
+    deleted = true;
+    clearTimeout(timer);
+    await pl.remove(id);
+    unpin(id);
+    toast('Playlist supprimée');
+    await reloadPlaylists();
+    go('library');
+  });
+
+  const play = safe((i = 0) => playTracks(draft.items, i));
+  const shuffle = () => playShuffled(draft.items);
+</script>
+
+{#if loadError}
+  <p class="error">{loadError}</p>
+{:else if !meta}
+  <p class="muted">{$t('Chargement…')}</p>
+{:else}
+  <header class="collection-head">
+    {#if meta.attributes.artwork}<img class="cover" src={artwork(meta.attributes, 180)} alt="" />{:else}<div class="cover placeholder">♪</div>{/if}
+    <div class="info">
+      <p class="eyebrow">{#if $pinned.includes(id)}<span class="pin">📌</span>{/if}{$t('Playlist')}</p>
+      {#if meta.attributes.canEdit}
+        <input class="title-input" bind:this={nameEl} bind:value={nameInput} onblur={commitName} onkeydown={(e) => e.key === 'Enter' && e.currentTarget.blur()} aria-label={$t('Nom de la playlist')} />
+        <textarea class="desc-input" bind:this={descEl} bind:value={descInput} onblur={commitDescription} placeholder={$t('Ajouter une description…')} rows="2" aria-label={$t('Description')}></textarea>
+      {:else}
+        <h1>{meta.attributes.name}</h1>
+        <p class="muted">{descInput}</p>
+      {/if}
+      <p class="muted">
+        {#if meta.attributes.dateAdded}{$t('Créée le {date}', { date: date(meta.attributes.dateAdded) })} · {/if}
+        {loaded ? `${plural(draft.items.length, 'morceau', 'morceaux')} · ${minutes} min` : `${$t('Chargement des morceaux…')} ${progress}`}
+      </p>
+      <div class="buttons">
+        <button class="primary" onclick={() => play(0)} disabled={!loaded || !draft.items.length}>▶ {$t('Lire')}</button>
+        <button onclick={shuffle} disabled={!loaded || !draft.items.length}>⤮ {$t('Aléatoire')}</button>
+        {#if canEdit}
+          <button onclick={() => apply(undo(draft))} disabled={!draft.past.length} title={$t('Annuler la modification (Ctrl+Alt+Z)')} aria-label={$t('Annuler')}>↶</button>
+          <button onclick={() => apply(redo(draft))} disabled={!draft.future.length} title={$t('Rétablir (Ctrl+Alt+Maj+Z)')} aria-label={$t('Rétablir')}>↷</button>
+        {/if}
+        <button class="more-btn always" onclick={openHeadMenu} disabled={!loaded} title={$t('Options de la playlist')} aria-label={$t('Options de la playlist')}>⋯</button>
+      </div>
+      {#if canEdit}
+        <p class="save-state" class:dirty>
+          {#if saving}{$t('Enregistrement…')}{:else if dirty}{$t(autoSave ? 'Modifications en attente…' : 'Modifications non enregistrées')}
+            {#if !autoSave}<button class="primary small" onclick={save}>{$t('Enregistrer (Ctrl+S)')}</button>{/if}
+          {:else}{$t('Enregistré')}{/if}
+        </p>
+      {/if}
+    </div>
+  </header>
+
+  {#if loaded}
+    <TrackList
+      tracks={draft.items}
+      columns={$prefs.layout.trackColumns}
+      artSize={$prefs.layout.artworkSize}
+      bind:selection
+      editable={canEdit}
+      nowPlayingId={$player.item?.id}
+      {menu}
+      onplay={play}
+      ondrop={(keys, to) => apply(moveKeys(draft, keys, to))}
+    />
+  {/if}
+{/if}
+
+{#if headMenu}
+  <ContextMenu x={headMenu.x} y={headMenu.y} items={headMenu.items} onclose={() => (headMenu = null)} />
+{/if}
