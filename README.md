@@ -23,15 +23,16 @@ Client de bureau **non officiel** pour Apple Music sous Linux. Il est construit 
 
 ### Ubuntu, Debian, Mint, Pop!_OS (paquet .deb)
 ```bash
-sudo apt install ./fable-music_1.0.0_amd64.deb
+sudo apt install ./fable-music_1.0.1_amd64.deb
 ```
+Pour une mise à jour, la même commande remplace l'ancienne version, sans toucher à tes données ni à ta session.
 
 L'application apparaît dans le menu sous le nom **Fable Music** ; on peut aussi la lancer avec la commande `fable-music`. Le paquet installe un profil AppArmor (`/etc/apparmor.d/fable-music`), qui débloque le bac à sable de Chromium sur Ubuntu 24.04 et plus : aucune commande supplémentaire n'est nécessaire.
 
 ### Autres distributions (archive .tar.gz)
 ```bash
-tar xzf fable-music-1.0.0.tar.gz
-cd fable-music-1.0.0
+tar xzf fable-music-1.0.1.tar.gz
+cd fable-music-1.0.1
 ./fable-music
 ```
 
@@ -48,6 +49,14 @@ sudo chown root:root chrome-sandbox && sudo chmod 4755 chrome-sandbox
 - Widevine est téléchargé (quelques secondes).
 - Une fenêtre de connexion Apple s'ouvre. Le mot de passe et la double authentification restent sur la page d'Apple.
 - La session dure ensuite environ six mois.
+
+## Problèmes fréquents
+| Symptôme | Solution |
+|---|---|
+| `Zygote process exited prematurely` (archive .tar.gz) | Correctif du bac à sable, section .tar.gz ci-dessus |
+| Seuls des extraits de 30 s sont lus | Abonnement inactif, ou Widevine absent : Réglages → Réglages avancés → Réinstaller Widevine |
+| La fenêtre de connexion revient sans cesse | Réglages → Réglages avancés → Diagnostic → Tester ; sinon Options → Changer de compte |
+| Le son coupe pendant les premières minutes | Corrigé en 1.0.1 : la relecture de la bibliothèque attend la fin du démarrage et ne charge plus que la date des albums. Si ça persiste, le journal (Réglages → Réglages avancés) indique `[lent]` (interface bloquée), `[lecture]` (attente de données audio) et `[bibliothèque]` (durée de la relecture) |
 
 ## Données
 | Emplacement | Contenu |

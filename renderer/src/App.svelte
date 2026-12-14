@@ -75,7 +75,11 @@
       phase = tr('Chargement des playlists…');
       await Promise.all([reloadPlaylists(), loadPinned()]);
       phase = '';
-      ensureLibrary().catch(() => {}); // warms the library in the background (cache first, then Apple)
+      // Library refresh in the background, but only once start-up is over and the page is idle:
+      // the first seconds belong to the audio buffer of the first track.
+      setTimeout(() => requestIdleCallback(() => {
+        ensureLibrary().catch((e) => console.warn('[bibliothèque] mise à jour impossible :', e.message));
+      }), 10_000);
       // From here on, a 401 means Apple dropped the session mid-use: sign in again and restart the interface.
       // (Not earlier: boot() handles a refused session itself.)
       setOnAuthError(async () => {

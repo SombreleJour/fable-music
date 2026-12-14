@@ -1,15 +1,32 @@
-import { all, am } from './client.js';
+import { all, am, AuthError } from './client.js';
 
 // Library songs carry no date of their own: Apple only dates the library album they belong to
-// (the same source Cider uses). Requests add `include=albums`, then the date is copied onto the song.
-export const ADDED_DATE_QUERY = { include: 'albums' };
+// (the same source Cider uses). The album is included, reduced to that one date (sparse fieldset):
+// a full album per song made each page several times heavier and the parsing stalled playback.
+// Variants are tried in order, down to plain songs without dates, if Apple refuses one.
+const ADDED_DATE_QUERIES = [
+  { include: 'albums', 'fields[library-albums]': 'dateAdded' },
+  { include: 'albums' },
+  {},
+];
+
+// Calls fetchWith(query) with each variant until Apple accepts one; a lost session (401) is not retried.
+export async function withDateFallback(fetchWith) {
+  let lastError;
+  for (const query of ADDED_DATE_QUERIES) {
+    try { return await fetchWith(query); } catch (e) {
+      if (e instanceof AuthError) throw e;
+      lastError = e;
+    }
+  }
+  throw lastError;
+}
 
 export function withAddedDate({ id, type, attributes, relationships }) {
   const dateAdded = attributes?.dateAdded ?? relationships?.albums?.data?.[0]?.attributes?.dateAdded;
   return { id, type, attributes: dateAdded ? { ...attributes, dateAdded } : attributes };
 }
 
-export const songs = (onPage) => all('/v1/me/library/songs', { limit: 100, ...ADDED_DATE_QUERY }, onPage);
 
 export const albums = (onPage) => all('/v1/me/library/albums', { limit: 100 }, onPage);
 

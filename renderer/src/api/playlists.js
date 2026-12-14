@@ -1,20 +1,15 @@
 // Library playlist endpoints of amp-api, as used by the web player (all checked against the live API).
 import { all, am } from './client.js';
 import { toPutBody } from '../lib/draft.js';
-import { ADDED_DATE_QUERY, withAddedDate } from './library.js';
+import { withDateFallback, withAddedDate } from './library.js';
 
 const P = '/v1/me/library/playlists';
 
 export const get = async (id) => (await am(`${P}/${id}`))?.data?.[0];
 
-// With the library-album dates when Apple accepts `include` here; plain tracks otherwise.
-export async function tracks(id, onPage) {
-  try {
-    return (await all(`${P}/${id}/tracks`, { limit: 100, ...ADDED_DATE_QUERY }, onPage)).map(withAddedDate);
-  } catch {
-    return all(`${P}/${id}/tracks`, { limit: 100 }, onPage);
-  }
-}
+// With the library-album dates when Apple accepts them here; plain tracks otherwise.
+export const tracks = async (id, onPage) =>
+  (await withDateFallback((query) => all(`${P}/${id}/tracks`, { limit: 100, ...query }, onPage))).map(withAddedDate);
 
 export async function create(name, description = '', items = []) {
   const body = { attributes: { name, description } };

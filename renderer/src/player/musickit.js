@@ -91,7 +91,12 @@ function wire() {
     shuffle: mk.shuffleMode === 1,
     repeat: mk.repeatMode,
   }));
-  mk.addEventListener(E.playbackStateDidChange, sync);
+  mk.addEventListener(E.playbackStateDidChange, () => {
+    sync();
+    // Diagnostics: playback waiting for data = an audible gap.
+    const S = MusicKit.PlaybackStates;
+    if (mk.playbackState === S.waiting || mk.playbackState === S.stalled) console.warn('[lecture] en attente de données audio');
+  });
   mk.addEventListener(E.nowPlayingItemDidChange, () => { sync(); onTrackChange(); });
   mk.addEventListener(E.playbackVolumeDidChange, () => {
     sync();

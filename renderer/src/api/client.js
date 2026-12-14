@@ -79,6 +79,7 @@ export async function allParallel(path, query = {}, onProgress, { pageSize = 100
     const j = await am(path, { query: { ...query, limit: pageSize, offset } });
     done += j?.data?.length || 0;
     onProgress?.(done, total);
+    await new Promise((r) => setTimeout(r)); // give the event loop back (audio buffering) between pages
     return j?.data || [];
   });
   const failed = pages.find((p) => p?.error);

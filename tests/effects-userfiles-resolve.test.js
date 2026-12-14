@@ -108,3 +108,21 @@ test('seedUserDir: copies the defaults once, never overwrites the user files', (
     fs.rmSync(tmp, { recursive: true, force: true });
   }
 });
+
+import { withDateFallback } from '../renderer/src/api/library.js';
+import { AuthError } from '../renderer/src/api/client.js';
+
+test('withDateFallback: lightest query first, next variant on refusal, 401 never retried', async () => {
+  const tried = [];
+  const result = await withDateFallback(async (q) => {
+    tried.push(q);
+    if (q['fields[library-albums]']) throw new Error('400');
+    return 'ok';
+  });
+  assert.equal(result, 'ok');
+  assert.deepEqual(tried, [{ include: 'albums', 'fields[library-albums]': 'dateAdded' }, { include: 'albums' }]);
+  let calls = 0;
+  await assert.rejects(withDateFallback(async () => { calls++; throw new AuthError('401'); }), AuthError);
+  assert.equal(calls, 1);
+  await assert.rejects(withDateFallback(async () => { throw new Error('down'); }), /down/);
+});
