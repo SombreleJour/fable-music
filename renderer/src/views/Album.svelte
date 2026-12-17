@@ -50,7 +50,7 @@
         }}>{album.attributes.artistName}</button> · {date(album.attributes.releaseDate)}
       </p>
       <div class="buttons">
-        <button class="primary" onclick={safe(() => playTracks(tracks, 0))} disabled={!tracks.length}>▶ {$t('Lire')}</button>
+        <button class="primary" onclick={safe(() => playTracks(tracks))} disabled={!tracks.length}>▶ {$t('Lire')}</button>
         <button onclick={() => addToPlaylist(tracks)} disabled={!tracks.length}>{$t('Ajouter à une playlist…')}</button>
         {#if !isLibrary}<button onclick={() => addCatalogToLibrary([{ id, type: 'albums' }])}>＋ {$t('Bibliothèque')}</button>{/if}
       </div>

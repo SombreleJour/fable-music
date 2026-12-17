@@ -2,6 +2,7 @@
 import { writable } from 'svelte/store';
 import { setAuth, am, AuthError } from '../api/client.js';
 import { moveIndexes } from '../lib/list.js';
+import { toQueue, trackId, withAppleId } from '../lib/queue.js';
 import { onTrackChange } from './effects.js';
 import { tr } from '../i18n/index.js';
 
@@ -61,8 +62,16 @@ export async function boot(config) {
     suppressErrorDialog: true,
   })) || MusicKit.getInstance();
   setQuality(audioQuality);
+  useAppleIds(mk.services?.itemLoader);
   wire();
   await applyPlaybackPrefs(config, { startup: true });
+}
+
+// Autoplay sends the ids of the last queue items to Apple, which does not know our "<id>~2" (repeated songs).
+function useAppleIds(loader) {
+  if (!loader?.createAutoplayStation) return console.warn('[queue] lecture automatique : MusicKit a changé, doublons non corrigés');
+  const create = loader.createAutoplayStation.bind(loader);
+  loader.createAutoplayStation = (items, options) => create(items.map(withAppleId), options);
 }
 
 // Audio settings (simple tab): start volume, remembered volume, autoplay at the end of the queue.
@@ -85,7 +94,7 @@ function wire() {
   const sync = () => player.update((p) => ({
     ...p,
     playing: mk.isPlaying,
-    item: mk.nowPlayingItem ? { id: mk.nowPlayingItem.id, attributes: mk.nowPlayingItem.attributes } : null,
+    item: mk.nowPlayingItem ? { id: trackId(mk.nowPlayingItem.id), attributes: mk.nowPlayingItem.attributes } : null,
     duration: mk.currentPlaybackDuration || 0,
     volume: mk.volume,
     shuffle: mk.shuffleMode === 1,
@@ -110,7 +119,7 @@ function wire() {
     ...p, time: mk.currentPlaybackTime || 0, duration: mk.currentPlaybackDuration || p.duration,
   })));
   const syncQueue = () => queue.set({
-    items: mk.queue.items.map((it) => ({ id: it.id, type: it.type, attributes: it.attributes })),
+    items: mk.queue.items.map((it) => ({ id: trackId(it.id), type: it.type, attributes: it.attributes })),
     position: mk.queue.position,
   });
   mk.addEventListener(E.queueItemsDidChange, syncQueue);
@@ -122,24 +131,31 @@ function wire() {
   sync();
 }
 
-const items = (tracks) => tracks.map((t) => new MusicKit.MediaItem(t));
+// Queue items for MusicKit; throws (shown as a toast, current playback untouched) when nothing can be played.
+function prepare(tracks, index) {
+  const { list, start } = toQueue(tracks, index);
+  if (start < 0) throw new Error(tr('Morceau indisponible sur Apple Music'));
+  return { list, start, items: list.map((t) => new MusicKit.MediaItem(t)) };
+}
 
-export async function playTracks(tracks, index = 0) {
+// index: the row to start from; left out, the list plays from its first available track.
+export async function playTracks(tracks, index) {
   if (!mk || !tracks.length) return;
+  const { list, start, items } = prepare(tracks, index);
   player.update((p) => ({ ...p, error: '' }));
   try {
-    await mk.setQueue({ items: items(tracks), startWith: index });
+    await mk.setQueue({ items, startWith: start });
   } catch (e) {
     // shortcut: if MusicKit refuses a mixed list, play the chosen track alone; upgrade if it happens often.
     console.warn('[queue] setQueue(items) refusé, lecture du seul morceau choisi :', e?.message || e);
-    const pp = tracks[index].attributes?.playParams;
-    await mk.setQueue({ [pp?.kind || 'song']: pp?.id || tracks[index].id });
+    const pp = list[start].attributes.playParams;
+    await mk.setQueue({ [pp.kind || 'song']: pp.id || trackId(list[start].id) });
   }
   await mk.play();
 }
 
-export const playNext = (tracks) => mk?.playNext({ items: items(tracks) });
-export const playLater = (tracks) => mk?.playLater({ items: items(tracks) });
+export const playNext = (tracks) => mk?.playNext({ items: prepare(tracks).items });
+export const playLater = (tracks) => mk?.playLater({ items: prepare(tracks).items });
 export const toggle = () => (mk?.isPlaying ? mk.pause() : mk?.play());
 export const next = () => mk?.skipToNextItem();
 export const previous = () => (mk?.currentPlaybackTime > 3 ? mk.seekToTime(0) : mk?.skipToPreviousItem());

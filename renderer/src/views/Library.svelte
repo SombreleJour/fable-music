@@ -30,9 +30,12 @@
     if (tab === 'songs') await ensureLibrary({ force });
     if (tab === 'albums' && (force || !cache.albums)) {
       loading = tr('Chargement des albums…');
-      cache.albums = albums = await library.albums((p) => { loading = `${tr('Chargement des albums…')} ${p.length}`; });
+      try {
+        cache.albums = albums = await library.albums((p) => { loading = `${tr('Chargement des albums…')} ${p.length}`; });
+      } finally {
+        loading = '';
+      }
     }
-    loading = '';
   }
 
   // Shuffle the WHOLE library (not just what is shown or filtered).

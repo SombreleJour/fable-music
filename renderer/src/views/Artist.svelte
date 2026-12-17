@@ -59,7 +59,7 @@
       <p class="eyebrow">{$t('Artiste')}{artist.attributes.genreNames?.length ? ` · ${artist.attributes.genreNames.join(', ')}` : ''}</p>
       <h1>{artist.attributes.name}</h1>
       <div class="buttons">
-        <button class="primary" onclick={safe(() => playTracks(top, 0))} disabled={!top.length}>▶ {$t('Lire')}</button>
+        <button class="primary" onclick={safe(() => playTracks(top))} disabled={!top.length}>▶ {$t('Lire')}</button>
         <button onclick={() => playShuffled(top)} disabled={!top.length}>⤮ {$t('Aléatoire')}</button>
         <button onclick={toggleFavorite} title={$t('Les favoris alimentent la page NEW')}>{favorite ? '♥ ' + $t('Retirer des favoris') : '♡ ' + $t('Favori')}</button>
       </div>

@@ -1,5 +1,21 @@
 # Journal des modifications
 
+## 1.1.0
+- **Dossiers de playlists** :
+  - créer, renommer, déplacer et supprimer des dossiers et des sous-dossiers, avec une page par dossier ;
+  - ranger une playlist par glisser-déposer dans le bandeau ou sur la page d'un dossier, ou en cocher plusieurs d'un coup ;
+  - supprimer un dossier propose d'abord de remonter son contenu. Rien n'est supprimé tant qu'Apple n'a pas confirmé la place de chaque playlist concernée.
+- **Menus** : le même menu de playlist sur sa page, au clic droit dans le bandeau et sur la page d'un dossier. La description s'y modifie sur plusieurs lignes et peut être vidée.
+- **Actualisation automatique** : les playlists et le bandeau sont relus toutes les 60 s, au retour sur la fenêtre et après un ajout, sans toucher à une modification ou à une saisie en cours.
+- **Lecture** :
+  - le morceau choisi est bien celui qui démarre : les morceaux indisponibles et les doublons décalaient la lecture ;
+  - les morceaux indisponibles sont grisés ;
+  - la lecture automatique envoie à Apple les bons identifiants quand la file contient des doublons.
+- **File d'attente** : le haut reste visible pendant le défilement, la colonne Durée est retirée, et un glisser de plusieurs morceaux montre leurs pochettes et leur nombre.
+- **Bouton « ⋯ » d'un morceau** : le menu s'ouvre de nouveau.
+- **Délai maximal** sur les appels à Apple (30 s en lecture, 60 s en écriture), avec un message clair au lieu d'un chargement sans fin.
+- **Sécurité** : ajout d'une Content-Security-Policy.
+
 ## 1.0.1
 - **Correction des coupures du son au démarrage** :
   - la bibliothèque était relue dès le lancement avec l'album complet de chaque morceau, 6 pages à la fois, ce qui bloquait le fil d'exécution partagé avec MusicKit ;

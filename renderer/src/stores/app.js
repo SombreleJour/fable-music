@@ -1,6 +1,8 @@
 import { writable, get } from 'svelte/store';
 import { DEFAULTS, deepMerge, nextZoom } from '../lib/config.js';
 import * as library from '../api/library.js';
+import { readTree } from '../api/folders.js';
+import { applyRecent, remember } from '../lib/folders.js';
 import { tr } from '../i18n/index.js';
 
 export const route = writable({ name: 'new', params: {} });
@@ -61,9 +63,51 @@ export async function setZoom(z, announce = true) {
 }
 export const stepZoom = (dir) => setZoom(nextZoom(get(zoom), dir));
 
-export async function reloadPlaylists() {
-  playlists.set(await library.playlists((p) => playlists.set(p)));
+export const folders = writable([]); // playlist folders: [{ id, type, attributes, parentId }]
+
+const recent = new Map(); // what this app just changed, see applyRecent
+export const withRecent = (f, p) => applyRecent(f, p, recent, Date.now());
+function show(f, p) {
+  const next = withRecent(f, p);
+  folders.set(next.folders);
+  playlists.set(next.playlists);
 }
+// Shown at once, before Apple reflects it. change: { parentId } | { name } | { added } | { deleted }.
+export function noteChange(id, change) {
+  remember(recent, id, change, Date.now());
+  show(get(folders), get(playlists));
+}
+// A move Apple refused or did not confirm in time: back to its place on screen, and the next read decides.
+export function forgetMove(item) {
+  remember(recent, item.id, { parentId: undefined }, Date.now());
+  const put = (list) => list.map((x) => (x.id === item.id ? { ...x, parentId: item.parentId } : x));
+  folders.update(put);
+  playlists.update(put);
+}
+
+const FOLDERS_WAIT_MS = 5_000; // start-up does not wait longer for slow folders: they appear once read
+let lastRead = 0;
+export async function reloadPlaylists() {
+  const mine = ++lastRead;
+  const first = !get(playlists).length; // later reads replace the list in one go, without flicker
+  const list = await library.playlists(first ? (p) => playlists.set(p) : undefined);
+  const placing = placeInFolders(list, mine);
+  if (!first) return placing;
+  if (mine === lastRead) show(get(folders), list);
+  placing.catch((e) => console.warn('[dossiers] lecture impossible :', e.message)); // it may fail after the wait
+  await Promise.race([placing, new Promise((r) => setTimeout(r, FOLDERS_WAIT_MS))]);
+}
+async function placeInFolders(list, mine) {
+  const tree = await readTree(list);
+  if (mine !== lastRead) return; // a newer read is on its way
+  // A refused read must not make folders vanish from the screen.
+  const missing = tree.complete ? [] : get(folders).filter((f) => !tree.folders.some((x) => x.id === f.id));
+  show([...tree.folders, ...missing], tree.playlists);
+}
+
+// Tells an open playlist page that it changed (id, or null for "any playlist"); deleted: it is being deleted.
+export const touched = writable({ id: undefined });
+export const touchPlaylist = (id = null) => touched.set({ id });
 
 export const editablePlaylists = () => get(playlists).filter((p) => p.attributes?.canEdit);
 
@@ -78,11 +122,20 @@ export function toast(text, kind = 'info') {
 
 // Dialogs (Electron has no window.prompt): ask() and pickPlaylist() resolve with the answer or null.
 export const dialog = writable(null);
-export function ask(title, { value = '', placeholder = '', confirm = 'Valider' } = {}) {
-  return new Promise((resolve) => dialog.set({ kind: 'ask', title, value, placeholder, confirm, resolve }));
+// multiline: a text area, which may be left empty (resolves with '').
+export function ask(title, { value = '', placeholder = '', confirm = 'Valider', multiline = false } = {}) {
+  return new Promise((resolve) => dialog.set({ kind: 'ask', title, value, placeholder, confirm, multiline, resolve }));
 }
 export function pickPlaylist(title = 'Ajouter à une playlist') {
   return new Promise((resolve) => dialog.set({ kind: 'pick', title, resolve }));
+}
+// options: [{ label (already translated), value, danger }]
+export function choose(title, options, { text = '' } = {}) {
+  return new Promise((resolve) => dialog.set({ kind: 'choose', title, text, options, resolve }));
+}
+// options: [{ label, value, checked, hint }]; resolves with the ticked values, or null when cancelled.
+export function pickMany(title, options) {
+  return new Promise((resolve) => dialog.set({ kind: 'many', title, options, resolve }));
 }
 export function closeDialog(answer) {
   get(dialog)?.resolve(answer ?? null);

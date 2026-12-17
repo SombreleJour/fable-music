@@ -11,6 +11,7 @@
   import New from './views/New.svelte';
   import Library from './views/Library.svelte';
   import Playlist from './views/Playlist.svelte';
+  import Folder from './views/Folder.svelte';
   import Album from './views/Album.svelte';
   import Search from './views/Search.svelte';
   import * as library from './api/library.js';
@@ -18,6 +19,7 @@
   import { actionFor } from './lib/config.js';
   import { setAuth, setOnAuthError } from './api/client.js';
   import { ensureLibrary } from './stores/library.js';
+  import { autoRefresh } from './lib/refresh.js';
   import {
     route, go, back, canGoBack, prefs, loadPrefs, loadPinned, userFileErrors, storefront, reloadPlaylists, toasts, toast, dialog,
     viewKeys, isSelfWrite, setZoom, stepZoom, popup, patchUserFile,
@@ -75,6 +77,7 @@
       phase = tr('Chargement des playlists…');
       await Promise.all([reloadPlaylists(), loadPinned()]);
       phase = '';
+      autoRefresh(() => reloadPlaylists().catch((e) => console.warn('[playlists] relecture impossible :', e.message)));
       // Library refresh in the background, but only once start-up is over and the page is idle:
       // the first seconds belong to the audio buffer of the first track.
       setTimeout(() => requestIdleCallback(() => {
@@ -153,6 +156,7 @@
         {#if $route.name === 'new'}<New />
         {:else if $route.name === 'library'}<Library tab={$route.params.tab} />
         {:else if $route.name === 'playlist'}<Playlist id={$route.params.id} />
+        {:else if $route.name === 'folder'}<Folder id={$route.params.id} />
         {:else if $route.name === 'album'}<Album id={$route.params.id} library={$route.params.library} />
         {:else if $route.name === 'search'}<Search term={$route.params.term} />
         {:else if $route.name === 'artist'}<Artist id={$route.params.id} />

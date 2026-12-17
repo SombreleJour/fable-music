@@ -1,4 +1,4 @@
-import { all, am, AuthError } from './client.js';
+import { all, am, AuthError, TimeoutError } from './client.js';
 
 // Library songs carry no date of their own: Apple only dates the library album they belong to
 // (the same source Cider uses). The album is included, reduced to that one date (sparse fieldset):
@@ -10,12 +10,12 @@ const ADDED_DATE_QUERIES = [
   {},
 ];
 
-// Calls fetchWith(query) with each variant until Apple accepts one; a lost session (401) is not retried.
+// Calls fetchWith(query) with each variant until Apple accepts one; a lost session (401) or a timeout is not retried.
 export async function withDateFallback(fetchWith) {
   let lastError;
   for (const query of ADDED_DATE_QUERIES) {
     try { return await fetchWith(query); } catch (e) {
-      if (e instanceof AuthError) throw e;
+      if (e instanceof AuthError || e instanceof TimeoutError) throw e;
       lastError = e;
     }
   }
@@ -35,9 +35,15 @@ export const albumTracks = (id) => all(`/v1/me/library/albums/${id}/tracks`, { l
 export const album = async (id) => (await am(`/v1/me/library/albums/${id}`))?.data?.[0];
 
 // Deleted playlists still answer by id with an empty shell (no name): keep only real ones.
+// parentId: the folder holding the playlist, null when Apple does not say.
 export async function playlists(onPage) {
-  const list = await all('/v1/me/library/playlists', { limit: 100 }, onPage && ((p) => onPage(p.filter(isReal))));
-  return list.filter(isReal);
+  const read = (query) => all('/v1/me/library/playlists', { limit: 100, ...query }, onPage && ((p) => onPage(p.filter(isReal))));
+  let list;
+  try { list = await read({ include: 'parent' }); } catch (e) {
+    if (e instanceof AuthError || e instanceof TimeoutError) throw e;
+    list = await read({});
+  }
+  return list.filter(isReal).map(({ relationships, ...p }) => ({ ...p, parentId: relationships?.parent?.data?.[0]?.id ?? null }));
 }
 const isReal = (p) => !!p.attributes?.name;
 

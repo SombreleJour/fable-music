@@ -3,22 +3,24 @@ import { get } from 'svelte/store';
 import * as pl from './api/playlists.js';
 import * as library from './api/library.js';
 import * as catalog from './api/catalog.js';
-import { ask, pickPlaylist, toast, reloadPlaylists, go, storefront, librarySongs, popup } from './stores/app.js';
+import { ask, pickPlaylist, toast, reloadPlaylists, touchPlaylist, noteChange, go, storefront, librarySongs, popup } from './stores/app.js';
 import { resolveSong, catalogIdOf, albumIdFromUrl } from './api/resolve.js';
 import { playTracks, playNext, playLater } from './player/musickit.js';
 import { plural } from './lib/format.js';
 import { tr, confirmT } from './i18n/index.js';
 import { shuffled, cleanMenu } from './lib/list.js';
+import { ROOT } from './lib/folders.js';
 import { markLibraryStale } from './stores/library.js';
 
 export const safe = (fn) => async (...args) => {
   try { return await fn(...args); } catch (e) { toast(e.message || String(e), 'error'); }
 };
 
-export const newPlaylist = safe(async (tracks = [], suggestedName = '') => {
+export const newPlaylist = safe(async (tracks = [], suggestedName = '', parentId = ROOT) => {
   const name = await ask('Nouvelle playlist', { value: suggestedName, placeholder: 'Nom de la playlist', confirm: 'Créer' });
   if (!name) return null;
-  const created = await pl.create(name, '', tracks);
+  const created = await pl.create(name, '', tracks, parentId);
+  if (created) noteChange(created.id, { added: { ...created, attributes: { canEdit: true, ...created.attributes, name }, parentId }, parentId });
   toast(tracks.length
     ? tr('Playlist « {name} » créée avec {count}', { name, count: plural(tracks.length, 'morceau', 'morceaux') })
     : tr('Playlist « {name} » créée', { name }));
@@ -31,6 +33,7 @@ export const addToPlaylist = safe(async (tracks) => {
   if (!target) return;
   if (target.create) return newPlaylist(tracks);
   await pl.addTracks(target.id, tracks);
+  touchPlaylist(target.id);
   toast(tr('{count} à « {name} »', { count: plural(tracks.length, 'morceau ajouté', 'morceaux ajoutés'), name: target.attributes.name }));
 });
 
@@ -47,6 +50,7 @@ const removeFromLibrary = safe(async (tracks) => {
   for (const t of tracks) await library.removeFromLibrary('songs', t.id);
   const gone = new Set(tracks.map((t) => t.id));
   librarySongs.update((l) => l && l.filter((t) => !gone.has(t.id)));
+  touchPlaylist();
   toast(tr('{count} de la bibliothèque', { count: plural(tracks.length, 'morceau supprimé', 'morceaux supprimés') }));
 });
 
@@ -91,7 +95,7 @@ const copyLink = safe(async (t) => {
   toast('Lien copié');
 });
 
-export const playShuffled = safe((tracks) => playTracks(shuffled(tracks), 0));
+export const playShuffled = safe((tracks) => playTracks(shuffled(tracks)));
 
 // `extra`: entries appended by the view (playlist editing).
 export function trackMenu(tracks, extra = []) {
@@ -100,7 +104,7 @@ export function trackMenu(tracks, extra = []) {
   const librarySongsSel = tracks.filter((t) => t.type === 'library-songs');
   const favorable = tracks.some(catalogId);
   return cleanMenu([
-    { label: tracks.length > 1 ? tr('Lire les {n} morceaux', { n: tracks.length }) : 'Lire', action: safe(() => playTracks(tracks, 0)) },
+    { label: tracks.length > 1 ? tr('Lire les {n} morceaux', { n: tracks.length }) : 'Lire', action: safe(() => playTracks(tracks)) },
     tracks.length > 1 && { label: 'Lire en aléatoire', action: () => playShuffled(tracks) },
     { label: 'Lire ensuite', action: safe(() => playNext(tracks)) },
     { label: 'Lire en dernier', action: safe(() => playLater(tracks)) },

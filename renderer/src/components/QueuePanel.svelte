@@ -43,16 +43,18 @@
     { id: 'artwork', width: 40 },
     { id: 'title', width: '1.3fr' },
     { id: 'artist', width: '1fr' },
-    { id: 'duration', width: 52 },
   ];
 
   const remove = safe((keys) => { queueRemove([...keys].map(abs)); selection = clearSelection(); });
+
+  // Keys are positions: once tracks have moved, the old selection would point at other tracks.
+  const move = safe((keys, to) => { queueMove([...keys].map(abs), to); selection = clearSelection(); });
 
   function menu(tracks) {
     const keys = tracks.map((t) => t.key);
     return [
       tracks.length === 1 && { label: 'Lire maintenant', action: safe(() => queueJump(abs(keys[0]))) },
-      { label: 'Mettre en tête de file', action: safe(() => queueMove(keys.map(abs), $queue.position + 1)) },
+      { label: 'Mettre en tête de file', action: () => move(keys, $queue.position + 1) },
       { label: 'Ajouter à une playlist…', action: () => addToPlaylist(tracks) },
       { separator: true },
       { label: tr('Retirer de la file ({n})', { n: tracks.length }), danger: true, action: () => remove(new Set(keys)) },
@@ -75,7 +77,7 @@
     onpointerdown={startResize}
     onkeydown={resizeKey}
   ></button>
-  <div role="presentation" onkeydown={onKeydown}>
+  <div class="queue-body" role="presentation" onkeydown={onKeydown}>
   <header>
     <h2>{$t('File d’attente')}</h2>
     <button class="icon" onclick={onclose} aria-label={$t('Fermer la file d’attente')}>✕</button>
@@ -93,6 +95,7 @@
     <p class="eyebrow">{$t('À suivre ({n})', { n: upcoming.length })}</p>
     {#if upcoming.length}<button class="small" onclick={safe(queueClearUpcoming)}>{$t('Effacer')}</button>{/if}
   </div>
+  <div class="queue-scroll">
   {#if upcoming.length}
     <TrackList
       tracks={upcoming}
@@ -103,10 +106,11 @@
       limit={300}
       {menu}
       onplay={safe((i) => queueJump($queue.position + 1 + i))}
-      ondrop={safe((keys, to) => queueMove([...keys].map(abs), $queue.position + 1 + to))}
+      ondrop={(keys, to) => move(keys, $queue.position + 1 + to)}
     />
   {:else}
     <p class="muted">{$t('Rien à suivre. Utilise « Lire ensuite » ou « Lire en dernier » pour remplir la file.')}</p>
   {/if}
+  </div>
   </div>
 </aside>

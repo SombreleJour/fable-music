@@ -1,6 +1,6 @@
 // Favorite artists have no list endpoint: scan library artists with extend=inFavorites (~80 s for 1 600 artists),
 // so the result is cached and refreshed in the background.
-import { all, am, pool } from './client.js';
+import { all, am, pool, TimeoutError } from './client.js';
 import { mergeReleases } from '../lib/releases.js';
 
 const CACHE_KEY = 'favorite-artists';
@@ -32,10 +32,16 @@ export async function favoriteArtists({ maxAgeHours = 24, force = false, onProgr
 }
 
 export async function releases(sf, artists, days) {
+  let answered = false;
+  let timedOut = null;
   const views = await pool(artists, 8, async (artist) => {
-    const j = await am(`/v1/catalog/${sf}/artists/${artist.id}`, { query: { views: 'latest-release,full-albums,singles' } });
+    if (timedOut && !answered) throw timedOut; // Apple is unreachable: do not wait for every artist
+    const j = await am(`/v1/catalog/${sf}/artists/${artist.id}`, { query: { views: 'latest-release,full-albums,singles' } })
+      .catch((e) => { if (e instanceof TimeoutError) timedOut = e; throw e; });
+    answered = true;
     const v = j?.data?.[0]?.views || {};
     return { artist, albums: Object.values(v).flatMap((x) => x.data || []) };
   });
+  if (timedOut && !answered) throw timedOut;
   return mergeReleases(views.filter((v) => !v.error), { days });
 }

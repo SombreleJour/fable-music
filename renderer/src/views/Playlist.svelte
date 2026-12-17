@@ -4,13 +4,15 @@
   import ContextMenu from '../components/ContextMenu.svelte';
   import * as pl from '../api/playlists.js';
   import {
-    withKeys, createDraft, removeKeys, moveKeys, toTop, toBottom, undo, redo, sameOrder, replaceItems,
+    withKeys, mergeKeys, createDraft, removeKeys, moveKeys, toTop, toBottom, undo, redo, sameOrder, replaceItems,
   } from '../lib/draft.js';
   import { selectAll, clearSelection, pruneSelection } from '../lib/selection.js';
-  import { prefs, toast, go, reloadPlaylists, viewKeys, pinned, togglePin, unpin } from '../stores/app.js';
-  import { player, playTracks, playNext, playLater } from '../player/musickit.js';
-  import { trackMenu, addToPlaylist, newPlaylist, playShuffled, safe } from '../actions.js';
-  import { cleanMenu } from '../lib/list.js';
+  import { prefs, toast, playlists, reloadPlaylists, noteChange, viewKeys, pinned, touched } from '../stores/app.js';
+  import { player, playTracks } from '../player/musickit.js';
+  import { trackMenu, playShuffled, safe } from '../actions.js';
+  import { playlistMenu } from '../playlistActions.js';
+  import { isPlayable } from '../lib/queue.js';
+  import { autoRefresh } from '../lib/refresh.js';
   import { t, tr, confirmT } from '../i18n/index.js';
   import { artwork, plural, date } from '../lib/format.js';
 
@@ -24,7 +26,7 @@
   let saved = $state.raw([]);
   let selection = $state.raw(clearSelection());
   let saving = $state(false);
-  let deleted = false;
+  let deleted = false; // set from outside too, see playlistActions
   let saveQueued = false;
   let timer = null;
   let nameInput = $state('');
@@ -56,18 +58,94 @@
     viewKeys.handler = onKey;
   });
 
+  // --- Automatic refresh: changes made from another page, another device or Apple's side. ---
+  let dragging = false;
+  let reading = false;
+  let savedAt = 0; // last write: tracks, name or description
+  let signature = null;
+  let closed = false;
+  const REREAD_AFTER_ADD_MS = [0, 1500, 4000, 8000]; // Apple may need a few seconds to show an addition
+
+  // Never over unsaved work, a drag in progress, or a save Apple may not show yet.
+  const canRefresh = () => loaded && !closed && !deleted && !saving && !dirty && !dragging && !reading && Date.now() - savedAt > 5000;
+
+  // full: read every track; otherwise only when the cheap check sees a difference. True when the list changed.
+  async function refresh(full) {
+    if (!canRefresh()) return false;
+    reading = true;
+    const before = draft;
+    let changed = false;
+    try {
+      const now = await pl.peek(id);
+      if (!now.meta?.attributes?.name) throw new Error(tr('Cette playlist n’existe plus.'));
+      if (!full && now.signature === signature) return false;
+      const fresh = mergeKeys(before.items, await pl.tracks(id));
+      reading = false;
+      if (draft !== before || !canRefresh()) return false; // edited meanwhile: next time
+      signature = now.signature;
+      const old = meta.attributes;
+      const next = now.meta.attributes;
+      // A field being typed in is left alone.
+      if (nameInput === old.name) nameInput = next.name;
+      if (descInput === (old.description?.standard ?? '')) descInput = next.description?.standard ?? '';
+      meta = now.meta;
+      changed = !sameOrder(before.items, fresh);
+      if (changed) {
+        // Undo history is dropped: going back would erase what was added elsewhere.
+        draft = createDraft(fresh);
+        selection = pruneSelection(selection, fresh.map((t) => t.key));
+        saved = fresh;
+      } else if (fresh.some((t, i) => isPlayable(t) !== isPlayable(before.items[i]))) {
+        draft = { ...before, items: fresh };
+        saved = fresh;
+      }
+    } catch (e) {
+      console.warn('[playlist] relecture impossible :', e.message);
+    } finally {
+      reading = false;
+    }
+    return changed;
+  }
+
+  async function refreshAfterAdd() {
+    for (const ms of REREAD_AFTER_ADD_MS) {
+      await new Promise((r) => setTimeout(r, ms));
+      if (closed || (await refresh(true))) return;
+    }
+  }
+
+  const stopRefresh = autoRefresh(refresh);
+  let firstTouch = true; // a store calls back once on subscription
+  const stopTouched = touched.subscribe((c) => {
+    if (firstTouch) { firstTouch = false; return; }
+    if (c.id === id && c.deleted !== undefined) {
+      deleted = c.deleted;
+      if (deleted) clearTimeout(timer);
+      else if (dirty) saveLater(); // not deleted after all: the changes it held back are still to be saved
+      return;
+    }
+    if (c.id === id || c.id === null) refreshAfterAdd();
+  });
+
   onDestroy(() => {
+    closed = true;
+    stopRefresh();
+    stopTouched();
     if (viewKeys.handler === onKey) viewKeys.handler = null;
     clearTimeout(timer);
     if (!deleted && canEdit && dirty && (autoSave || confirmT('Enregistrer les modifications de la playlist ?'))) save();
   });
 
+  function saveLater() {
+    clearTimeout(timer);
+    if (autoSave) timer = setTimeout(save, $prefs.config.autoSaveDelayMs);
+  }
+
   function apply(next) {
     if (!canEdit || next === draft) return;
     draft = next;
     selection = pruneSelection(selection, draft.items.map((t) => t.key));
-    clearTimeout(timer);
-    if (autoSave) timer = setTimeout(save, $prefs.config.autoSaveDelayMs);
+    saveLater();
   }
 
   const sameTrack = (a, b) =>
@@ -81,9 +159,11 @@
     const target = draft.items;
     try {
       await pl.replaceTracks(id, target);
+      saved = target; // Apple accepted it: a failed re-read below must not roll it back
       const fresh = await pl.tracks(id);
       if (fresh.length === target.length && fresh.every((t, i) => sameTrack(t, target[i]))) {
         saved = target;
+        savedAt = Date.now();
       } else {
         const items = withKeys(fresh);
         saved = items;
@@ -146,37 +226,23 @@
   function openHeadMenu(e) {
     e.stopPropagation();
     const r = e.currentTarget.getBoundingClientRect();
-    const isPinned = $pinned.includes(id);
-    const items = draft.items;
+    const parentId = $playlists.find((p) => p.id === id)?.parentId;
     headMenu = {
       x: r.left,
       y: r.bottom + 4,
-      items: cleanMenu([
-        { label: 'Lire ensuite', action: safe(() => playNext(items)), disabled: !items.length },
-        { label: 'Lire en dernier', action: safe(() => playLater(items)), disabled: !items.length },
-        { separator: true },
-        { label: isPinned ? 'Désépingler' : '📌 Épingler', action: () => togglePin(id) },
-        { label: 'Ajouter à une autre playlist…', action: () => addToPlaylist(items), disabled: !items.length },
-        { label: 'Dupliquer la playlist…', action: () => duplicate() },
-        canEdit && { separator: true },
-        canEdit && { label: 'Renommer', action: () => nameEl?.select() },
-        canEdit && { label: 'Modifier la description', action: () => descEl?.focus() },
-        canEdit && { separator: true },
-        canEdit && { label: 'Supprimer la playlist…', danger: true, action: deletePlaylist },
-      ]),
+      items: playlistMenu({ ...meta, parentId, attributes: { ...meta.attributes, canEdit } }, {
+        tracks: draft.items, rename: () => nameEl?.select(), describe: () => descEl?.focus(),
+      }),
     };
-  }
-
-  async function duplicate() {
-    const p = await newPlaylist(draft.items, `${meta.attributes.name} (copie)`);
-    if (p?.id) go('playlist', { id: p.id });
   }
 
   const commitName = safe(async () => {
     const n = nameInput.trim();
     if (!n || n === meta.attributes.name) return void (nameInput = meta.attributes.name);
     await pl.rename(id, n);
+    savedAt = Date.now();
     meta.attributes.name = n;
+    noteChange(id, { name: n });
     toast('Playlist renommée');
     reloadPlaylists();
   });
@@ -185,24 +251,16 @@
     const d = descInput.trim();
     if (d === (meta.attributes.description?.standard ?? '')) return;
     await pl.describe(id, d);
+    savedAt = Date.now();
     meta.attributes.description = { standard: d };
     toast('Description modifiée');
   });
 
-  const deletePlaylist = safe(async () => {
-    if (!confirmT('Supprimer définitivement « {name} » ? Cette action ne peut pas être annulée.', { name: meta.attributes.name })) return;
-    deleted = true;
-    clearTimeout(timer);
-    await pl.remove(id);
-    unpin(id);
-    toast('Playlist supprimée');
-    await reloadPlaylists();
-    go('library');
-  });
-
-  const play = safe((i = 0) => playTracks(draft.items, i));
+  const play = safe((i) => playTracks(draft.items, i));
   const shuffle = () => playShuffled(draft.items);
 </script>
+
+<svelte:window ondragstart={() => (dragging = true)} ondragend={() => (dragging = false)} ondrop={() => (dragging = false)} />
 
 {#if loadError}
   <p class="error">{loadError}</p>
@@ -225,7 +283,7 @@
         {loaded ? `${plural(draft.items.length, 'morceau', 'morceaux')} · ${minutes} min` : `${$t('Chargement des morceaux…')} ${progress}`}
       </p>
       <div class="buttons">
-        <button class="primary" onclick={() => play(0)} disabled={!loaded || !draft.items.length}>▶ {$t('Lire')}</button>
+        <button class="primary" onclick={() => play()} disabled={!loaded || !draft.items.length}>▶ {$t('Lire')}</button>
         <button onclick={shuffle} disabled={!loaded || !draft.items.length}>⤮ {$t('Aléatoire')}</button>
         {#if canEdit}
           <button onclick={() => apply(undo(draft))} disabled={!draft.past.length} title={$t('Annuler la modification (Ctrl+Alt+Z)')} aria-label={$t('Annuler')}>↶</button>

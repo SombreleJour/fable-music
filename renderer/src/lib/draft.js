@@ -7,6 +7,14 @@ export function withKeys(tracks) {
   return tracks.map((t, i) => ({ ...t, key: `${t.id}#${i}` }));
 }
 
+// Fresh list from Apple, reusing the keys already on screen so the selection and scroll position survive.
+let added = 0;
+export function mergeKeys(shown, fresh) {
+  const free = new Map();
+  for (const t of shown) free.set(t.id, [...(free.get(t.id) || []), t.key]);
+  return fresh.map((t) => ({ ...t, key: free.get(t.id)?.shift() ?? `${t.id}#+${++added}` }));
+}
+
 export function createDraft(items) {
   return { items, past: [], future: [] };
 }

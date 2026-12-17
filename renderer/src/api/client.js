@@ -6,6 +6,11 @@ let auth = { developerToken: '', userToken: '', language: 'fr-FR' };
 export const setAuth = (a) => { auth = { ...auth, ...a }; };
 
 export class AuthError extends Error {}
+export class TimeoutError extends Error {}
+
+// Longest wait for a complete answer. Writes get more: Apple may be applying a long track list.
+const READ_TIMEOUT_MS = 30_000;
+const WRITE_TIMEOUT_MS = 60_000;
 
 // Called once when Apple answers 401 (session revoked or expired): the app reconnects.
 let onAuthError = null;
@@ -21,7 +26,20 @@ export function buildUrl(path, query = {}) {
   return url;
 }
 
-export async function am(path, { method = 'GET', body, query } = {}) {
+export async function am(path, { method = 'GET', timeoutMs = method === 'GET' ? READ_TIMEOUT_MS : WRITE_TIMEOUT_MS, ...options } = {}) {
+  try {
+    return await request(path, { ...options, method, signal: AbortSignal.timeout(timeoutMs) });
+  } catch (e) {
+    if (e?.name !== 'TimeoutError') throw e;
+    console.warn('[api] délai dépassé :', method, buildUrl(path).pathname);
+    throw new TimeoutError(method === 'GET'
+      ? tr('Apple ne répond pas. Vérifie ta connexion, puis réessaie.')
+      // A write cut short may still have been applied on Apple's side.
+      : tr('Apple n’a pas confirmé à temps. La modification a peut-être été enregistrée : vérifie avant de recommencer.'));
+  }
+}
+
+async function request(path, { method, body, query, signal }) {
   const url = buildUrl(path, query);
   if (auth.language && !url.searchParams.has('l')) url.searchParams.set('l', auth.language);
   if (auth.debug) console.log('[api]', method, url.pathname + url.search);
@@ -33,6 +51,7 @@ export async function am(path, { method = 'GET', body, query } = {}) {
       ...(body ? { 'content-type': 'application/json' } : {}),
     },
     body: body ? JSON.stringify(body) : undefined,
+    signal, // also covers reading the body
   });
   if (r.status === 401) {
     if (onAuthError && !authErrorPending) { authErrorPending = true; onAuthError(); }
@@ -41,7 +60,7 @@ export async function am(path, { method = 'GET', body, query } = {}) {
   if (!r.ok) {
     let detail = '';
     try { detail = (await r.json()).errors?.[0]?.detail || ''; } catch { /* no body */ }
-    throw new Error(`${method} ${url.pathname} → ${r.status} ${detail}`.trim());
+    throw Object.assign(new Error(`${method} ${url.pathname} → ${r.status} ${detail}`.trim()), { status: r.status, detail });
   }
   if (r.status === 204) return null;
   const text = await r.text();
@@ -61,6 +80,16 @@ export async function all(path, query = {}, onPage) {
   return out;
 }
 
+// For the content of a playlist or a folder: Apple answers 404 "No related resources" when it is empty.
+// Any other 404 is still an error, and so is this one once a page has arrived: the list would look shorter than it is.
+export async function allOrEmpty(path, query, onPage) {
+  let started = false;
+  try { return await all(path, query, (p) => { started = true; onPage?.(p); }); } catch (e) {
+    if (!started && e.status === 404 && /no related resources/i.test(e.detail)) return [];
+    throw e;
+  }
+}
+
 // Same result as all(), but reads meta.total first and fetches the other pages in parallel.
 // Falls back to following `next` when Apple gives no total.
 export async function allParallel(path, query = {}, onProgress, { pageSize = 100, concurrency = 6 } = {}) {
@@ -75,8 +104,13 @@ export async function allParallel(path, query = {}, onProgress, { pageSize = 100
   const offsets = [];
   for (let o = pageSize; o < total; o += pageSize) offsets.push(o);
   let done = head.length;
+  let timedOut = null; // Apple stopped answering: skip the remaining pages instead of waiting for each one
   const pages = await pool(offsets, concurrency, async (offset) => {
-    const j = await am(path, { query: { ...query, limit: pageSize, offset } });
+    if (timedOut) throw timedOut;
+    const j = await am(path, { query: { ...query, limit: pageSize, offset } }).catch((e) => {
+      if (e instanceof TimeoutError) timedOut = e;
+      throw e;
+    });
     done += j?.data?.length || 0;
     onProgress?.(done, total);
     await new Promise((r) => setTimeout(r)); // give the event loop back (audio buffering) between pages

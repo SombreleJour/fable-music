@@ -10,6 +10,8 @@ Client de bureau **non officiel** pour Apple Music sous Linux. Il est construit 
   - sélection multiple et glisser-déposer ;
   - annuler, rétablir, renommer, dupliquer, supprimer, épingler ;
   - date de création ;
+  - dossiers et sous-dossiers, avec rangement par glisser-déposer ;
+  - actualisation automatique des changements faits ailleurs ;
   - un seul envoi à Apple par lot de modifications.
 - **Pages Artiste et Album**, avec liens cliquables partout. Colonne « Ajouté le » : date d'ajout de l'album à la bibliothèque.
 - **Recherche**, page **NEW** (sorties des artistes favoris), **file d'attente** modifiable.
@@ -23,7 +25,7 @@ Client de bureau **non officiel** pour Apple Music sous Linux. Il est construit 
 
 ### Ubuntu, Debian, Mint, Pop!_OS (paquet .deb)
 ```bash
-sudo apt install ./fable-music_1.0.1_amd64.deb
+sudo apt install ./fable-music_1.1.0_amd64.deb
 ```
 Pour une mise à jour, la même commande remplace l'ancienne version, sans toucher à tes données ni à ta session.
 
@@ -31,8 +33,8 @@ L'application apparaît dans le menu sous le nom **Fable Music** ; on peut aussi
 
 ### Autres distributions (archive .tar.gz)
 ```bash
-tar xzf fable-music-1.0.1.tar.gz
-cd fable-music-1.0.1
+tar xzf fable-music-1.1.0.tar.gz
+cd fable-music-1.1.0
 ./fable-music
 ```
 
@@ -117,6 +119,7 @@ tests/         tests node:test
   - `contextIsolation`, `sandbox` et `webSecurity` restent activés, et `nodeIntegration` est désactivé ;
   - l'interface est servie par un protocole `app://` confiné ;
   - navigation et ouverture de fenêtres bloquées en dehors de l'application.
+- **Content-Security-Policy** : scripts limités à l'application et au CDN de MusicKit, connexions limitées aux domaines d'Apple.
 - **IPC** :
   - chaque appel est refusé s'il ne vient pas de l'interface ;
   - l'écriture de fichiers est limitée à une liste blanche dans le dossier `user/`, avec validation JSON.
@@ -124,8 +127,7 @@ tests/         tests node:test
 - **Fenêtre de connexion** : elle est limitée à `https://*.apple.com`, et le client ne voit jamais le mot de passe.
 - **Données sensibles** : les cookies et les jetons restent dans `~/.config/fable-music`, et n'apparaissent ni dans le journal ni dans l'interface.
 - **Limites connues** :
-  - MusicKit JS est chargé depuis le CDN d'Apple, sans vérification d'intégrité (SRI) ;
-  - il n'y a pas encore de Content-Security-Policy.
+  - MusicKit JS est chargé depuis le CDN d'Apple, sans vérification d'intégrité (SRI).
 
 ## Licence
 [MIT](LICENSE).

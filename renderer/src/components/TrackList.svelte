@@ -1,8 +1,10 @@
 <script>
   import { artwork, duration, date } from '../lib/format.js';
   import { clickSelect } from '../lib/selection.js';
+  import { isPlayable } from '../lib/queue.js';
   import ContextMenu from './ContextMenu.svelte';
   import Icon from './Icon.svelte';
+  import { dragStack } from '../lib/dragstack.js';
   import { openArtist, openAlbum } from '../actions.js';
   import { t } from '../i18n/index.js';
 
@@ -27,6 +29,7 @@
   // Fixed columns around the user's ones: hover play button first, "⋯" options last.
   let grid = $derived('28px ' + columns.map((c) => (typeof c.width === 'number' ? `${c.width}px` : c.width)).join(' ') + ' 36px');
   let dropIndex = $state(-1);
+  let dragging = $state(false);
   let ctx = $state(null);
 
   function click(e, key) {
@@ -45,6 +48,14 @@
     if (!selection.selected.has(key)) selection = clickSelect(selection, keys, key);
     e.dataTransfer.effectAllowed = 'move';
     e.dataTransfer.setData('text/plain', `${selection.selected.size}`);
+    if (selection.selected.size > 1) {
+      const grabbed = e.currentTarget;
+      const others = [...grabbed.parentElement.querySelectorAll('.row.selected')].filter((r) => r !== grabbed);
+      const covers = [grabbed, ...others].map((r) => r.querySelector('.artwork img'));
+      e.dataTransfer.setDragImage(dragStack(covers, selection.selected.size), 20, 20);
+    }
+    // After the browser has taken its picture: changing the rows during dragstart can cancel the drag.
+    setTimeout(() => (dragging = true));
   }
   function dragover(e, i) {
     if (!editable) return;
@@ -56,6 +67,10 @@
     e.preventDefault();
     if (dropIndex >= 0) ondrop(new Set(selection.selected), dropIndex);
     dropIndex = -1;
+  }
+  function dragend() {
+    dropIndex = -1;
+    setTimeout(() => (dragging = false)); // after a dragstart timer still waiting
   }
 </script>
 
@@ -71,10 +86,13 @@
       class="row"
       class:selected={selection.selected.has(track.key)}
       class:playing={nowPlayingId && (track.id === nowPlayingId || a.playParams?.id === nowPlayingId || a.playParams?.catalogId === nowPlayingId)}
+      class:drag-source={dragging && selection.selected.has(track.key)}
+      class:unavailable={!isPlayable(track)}
       class:drop-before={dropIndex === i}
       class:drop-after={dropIndex === i + 1 && i === shown.length - 1}
       role="option"
       aria-selected={selection.selected.has(track.key)}
+      title={isPlayable(track) ? undefined : $t('Morceau indisponible sur Apple Music')}
       tabindex="-1"
       draggable={editable}
       onclick={(e) => click(e, track.key)}
@@ -85,7 +103,7 @@
       ondragover={(e) => dragover(e, i)}
       ondragleave={() => (dropIndex = -1)}
       ondrop={drop}
-      ondragend={() => (dropIndex = -1)}
+      ondragend={dragend}
     >
       <button
         class="icon hover-play"
@@ -110,7 +128,7 @@
         class="icon more-btn"
         aria-label={$t('Options pour {name}', { name: a.name ?? '' })}
         title={$t('Options')}
-        onclick={(e) => openMenu(e, t.key)}
+        onclick={(e) => openMenu(e, track.key)}
         ondblclick={(e) => e.stopPropagation()}
       >⋯</button>
     </div>

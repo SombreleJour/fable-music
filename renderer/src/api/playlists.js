@@ -1,6 +1,7 @@
 // Library playlist endpoints of amp-api, as used by the web player (all checked against the live API).
-import { all, am } from './client.js';
+import { allOrEmpty, am } from './client.js';
 import { toPutBody } from '../lib/draft.js';
+import { ROOT, FOLDER_TYPE } from '../lib/folders.js';
 import { withDateFallback, withAddedDate } from './library.js';
 
 const P = '/v1/me/library/playlists';
@@ -9,11 +10,20 @@ export const get = async (id) => (await am(`${P}/${id}`))?.data?.[0];
 
 // With the library-album dates when Apple accepts them here; plain tracks otherwise.
 export const tracks = async (id, onPage) =>
-  (await withDateFallback((query) => all(`${P}/${id}/tracks`, { limit: 100, ...query }, onPage))).map(withAddedDate);
+  (await withDateFallback((query) => allOrEmpty(`${P}/${id}/tracks`, { limit: 100, ...query }, onPage))).map(withAddedDate);
 
-export async function create(name, description = '', items = []) {
-  const body = { attributes: { name, description } };
-  if (items.length) body.relationships = { tracks: toPutBody(items) };
+// Cheap check for changes made elsewhere: the playlist itself and its number of tracks.
+export async function peek(id) {
+  const [meta, page] = await Promise.all([get(id), am(`${P}/${id}/tracks`, { query: { limit: 1 } }).catch(() => null)]);
+  const a = meta?.attributes;
+  return { meta, signature: JSON.stringify([a?.lastModifiedDate, a?.name, a?.description?.standard, page?.meta?.total]) };
+}
+
+export async function create(name, description = '', items = [], parentId = ROOT) {
+  const relationships = {};
+  if (items.length) relationships.tracks = toPutBody(items);
+  if (parentId !== ROOT) relationships.parent = { data: [{ id: parentId, type: FOLDER_TYPE }] };
+  const body = { attributes: { name, description }, ...(Object.keys(relationships).length && { relationships }) };
   return (await am(P, { method: 'POST', body }))?.data?.[0];
 }
 
