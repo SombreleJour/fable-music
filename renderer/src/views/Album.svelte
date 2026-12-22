@@ -7,7 +7,7 @@
   import { clearSelection } from '../lib/selection.js';
   import { prefs, storefront } from '../stores/app.js';
   import { player, playTracks } from '../player/musickit.js';
-  import { trackMenu, addToPlaylist, addCatalogToLibrary, openArtist, safe } from '../actions.js';
+  import { trackMenu, playShuffled, addToPlaylist, addCatalogToLibrary, openArtist, safe } from '../actions.js';
   import { go } from '../stores/app.js';
   import { t } from '../i18n/index.js';
   import { artwork, date } from '../lib/format.js';
@@ -51,6 +51,7 @@
       </p>
       <div class="buttons">
         <button class="primary" onclick={safe(() => playTracks(tracks))} disabled={!tracks.length}>▶ {$t('Lire')}</button>
+        <button onclick={() => playShuffled(tracks)} disabled={!tracks.length}>⤮ {$t('Aléatoire')}</button>
         <button onclick={() => addToPlaylist(tracks)} disabled={!tracks.length}>{$t('Ajouter à une playlist…')}</button>
         {#if !isLibrary}<button onclick={() => addCatalogToLibrary([{ id, type: 'albums' }])}>＋ {$t('Bibliothèque')}</button>{/if}
       </div>

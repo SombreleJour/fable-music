@@ -100,6 +100,7 @@
     <TrackList
       tracks={upcoming}
       columns={COLUMNS}
+      fixedColumns
       artSize={36}
       bind:selection
       editable

@@ -27,6 +27,7 @@
   } from './stores/app.js';
   import { applyEffectsConfig, startGuard } from './player/effects.js';
   import { t, tr, confirmT, setLanguage } from './i18n/index.js';
+  import { readableFill } from './lib/color.js';
 
   let phase = $state(tr('Chargement…'));
   let fatal = $state('');
@@ -46,7 +47,14 @@
 
   // User theme + accent, applied as text (never parsed as HTML), after the bundled CSS so they win.
   const userStyle = document.head.appendChild(document.createElement('style'));
-  $effect(() => { userStyle.textContent = ($prefs.themeCss || '') + accentCss($prefs.config); });
+  $effect(() => {
+    userStyle.textContent = ($prefs.themeCss || '') + accentCss($prefs.config);
+    // Buttons filled with the accent: darkened just enough for their text, whatever the theme or the chosen color.
+    const css = getComputedStyle(document.documentElement);
+    const fill = readableFill(css.getPropertyValue('--color-accent').trim(), css.getPropertyValue('--color-accent-text').trim());
+    if (fill) document.documentElement.style.setProperty('--color-accent-fill', fill);
+    else document.documentElement.style.removeProperty('--color-accent-fill');
+  });
 
   onMount(async () => {
     const savedZoom = await window.app.cacheGet('zoom');
@@ -130,8 +138,10 @@
   }
 
   let clicked = null; // the button that got the focus from the mouse (:focus-visible also turns on at the first key)
-  const onPointerDown = (e) => { clicked = e.target.closest?.('button') ?? null; };
-  const onFocusIn = (e) => { if (e.target !== clicked) clicked = null; };
+  // Menus and dialogs give the focus back to that button: what happens inside them does not count.
+  const inOverlay = (e) => !!e.target.closest?.('.menu, .backdrop');
+  const onPointerDown = (e) => { if (!inOverlay(e)) clicked = e.target.closest?.('button') ?? null; };
+  const onFocusIn = (e) => { if (!inOverlay(e) && e.target !== clicked) clicked = null; };
 
   function onKeydown(e) {
     const action = actionFor(e, $prefs.keybindings);

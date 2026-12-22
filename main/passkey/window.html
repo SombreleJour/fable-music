@@ -1,0 +1,24 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'">
+<style>
+  :root { color-scheme: dark; }
+  body { margin: 0; height: 100vh; box-sizing: border-box; padding: 28px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px; text-align: center; background: #111114; color: #f2f2f5; font: 15px/1.45 system-ui, sans-serif; }
+  h1 { margin: 0; font-size: 20px; }
+  img { width: 270px; height: 270px; border-radius: 12px; background: #fff; }
+  p { margin: 0; color: #a5a5b0; }
+  button { font: inherit; color: inherit; background: #25252b; border: 1px solid #3a3a42; border-radius: 8px; padding: 8px 22px; }
+  button:hover { background: #303038; }
+  button:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+  [hidden] { display: none; }
+</style>
+</head>
+<body>
+  <h1 role="status"></h1>
+  <img hidden alt="">
+  <p hidden></p>
+  <button type="button" autofocus></button>
+</body>
+</html>

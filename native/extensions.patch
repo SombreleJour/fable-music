@@ -1,0 +1,351 @@
+diff --git a/webauthn-authenticator-rs/src/authenticator_hashed.rs b/webauthn-authenticator-rs/src/authenticator_hashed.rs
+index 5b15f96..df8a185 100644
+--- a/webauthn-authenticator-rs/src/authenticator_hashed.rs
++++ b/webauthn-authenticator-rs/src/authenticator_hashed.rs
+@@ -214,6 +214,7 @@ pub fn perform_auth_with_request(
+         number_of_credentials: None,
+         user_selected: None,
+         large_blob_key: None,
++        unsigned_extension_outputs: None,
+     };
+ 
+     // Write value with u32 keys
+diff --git a/webauthn-authenticator-rs/src/ctap2/commands/get_assertion.rs b/webauthn-authenticator-rs/src/ctap2/commands/get_assertion.rs
+index 07b1ba4..64ea465 100644
+--- a/webauthn-authenticator-rs/src/ctap2/commands/get_assertion.rs
++++ b/webauthn-authenticator-rs/src/ctap2/commands/get_assertion.rs
+@@ -1,7 +1,10 @@
+ use serde::{Deserialize, Serialize};
+ use serde_cbor_2::Value;
+ use std::{collections::BTreeMap, str::FromStr};
+-use webauthn_rs_proto::{AllowCredentials, AuthenticatorTransport, PublicKeyCredentialDescriptor};
++use webauthn_rs_proto::{
++    AllowCredentials, AuthenticatorTransport, LargeBlobOutput, PrfValues,
++    PublicKeyCredentialDescriptor, RequestAuthenticationExtensions,
++};
+ 
+ use crate::ctap2::commands::{value_to_map, value_to_vec, value_to_vec_string};
+ 
+@@ -18,7 +21,8 @@ pub struct GetAssertionRequest {
+     pub rp_id: String,
+     pub client_data_hash: Vec<u8>,
+     pub allow_list: Vec<AllowCredentials>,
+-    // TODO: extensions
++    /// Extension inputs, by name.
++    pub extensions: Option<BTreeMap<Value, Value>>,
+     pub options: Option<BTreeMap<String, bool>>,
+     pub pin_uv_auth_param: Option<Vec<u8>>,
+     pub pin_uv_auth_proto: Option<u32>,
+@@ -43,7 +47,9 @@ pub struct GetAssertionResponse {
+     pub number_of_credentials: Option<u32>,
+     pub user_selected: Option<bool>,
+     pub large_blob_key: Option<Vec<u8>>,
+-    // TODO: extensions
++    /// Extension outputs that are not part of the signed data, by name.
++    #[serde(skip)]
++    pub unsigned_extension_outputs: Option<BTreeMap<Value, Value>>,
+ }
+ 
+ /// CTAP user entity returned from an `authenticatorGetAssertion` response.
+@@ -63,6 +69,7 @@ impl From<GetAssertionRequest> for BTreeMap<u32, Value> {
+             rp_id,
+             client_data_hash,
+             allow_list,
++            extensions,
+             options,
+             pin_uv_auth_param,
+             pin_uv_auth_proto,
+@@ -107,7 +114,9 @@ impl From<GetAssertionRequest> for BTreeMap<u32, Value> {
+                 ),
+             );
+         }
+-        // TODO: extensions
++        if let Some(v) = extensions {
++            keys.insert(0x04, Value::Map(v));
++        }
+         if let Some(v) = options {
+             keys.insert(
+                 0x05,
+@@ -171,6 +180,7 @@ impl TryFrom<BTreeMap<u32, Value>> for GetAssertionRequest {
+                         .collect()
+                 })
+                 .unwrap_or_default(),
++            extensions: raw.remove(&0x04).and_then(|v| value_to_map(v, "0x04")),
+             // TODO
+             options: None,
+             pin_uv_auth_param: None,
+@@ -189,6 +199,7 @@ impl From<GetAssertionResponse> for BTreeMap<u32, Value> {
+             number_of_credentials,
+             user_selected,
+             large_blob_key,
++            unsigned_extension_outputs,
+         } = r;
+ 
+         let mut keys = BTreeMap::new();
+@@ -240,6 +251,9 @@ impl From<GetAssertionResponse> for BTreeMap<u32, Value> {
+         if let Some(large_blob_key) = large_blob_key {
+             keys.insert(0x07, Value::Bytes(large_blob_key));
+         }
++        if let Some(outputs) = unsigned_extension_outputs {
++            keys.insert(0x08, Value::Map(outputs));
++        }
+ 
+         keys
+     }
+@@ -285,10 +299,77 @@ impl TryFrom<BTreeMap<u32, Value>> for GetAssertionResponse {
+             number_of_credentials: raw.remove(&0x05).and_then(|v| value_to_u32(&v, "0x05")),
+             user_selected: raw.remove(&0x06).and_then(|v| value_to_bool(&v, "0x06")),
+             large_blob_key: raw.remove(&0x07).and_then(|v| value_to_vec_u8(v, "0x07")),
++            unsigned_extension_outputs: raw.remove(&0x08).and_then(|v| value_to_map(v, "0x08")),
+         })
+     }
+ }
+ 
++fn text(s: &str) -> Value {
++    Value::Text(s.to_string())
++}
++
++/// Extensions to send: only those the authenticator supports.
++pub fn extension_inputs(
++    extensions: &RequestAuthenticationExtensions,
++    supported: &[String],
++) -> Option<BTreeMap<Value, Value>> {
++    let supports = |name: &str| supported.iter().any(|s| s == name);
++    let mut out = BTreeMap::new();
++    if let Some(prf) = extensions.prf.as_ref().filter(|_| supports("prf")) {
++        let mut eval = BTreeMap::from([(text("first"), Value::Bytes(prf.eval.first.clone()))]);
++        if let Some(second) = &prf.eval.second {
++            eval.insert(text("second"), Value::Bytes(second.clone()));
++        }
++        out.insert(
++            text("prf"),
++            Value::Map(BTreeMap::from([(text("eval"), Value::Map(eval))])),
++        );
++    }
++    if extensions.large_blob.as_ref().is_some_and(|l| l.read) && supports("largeBlob") {
++        out.insert(
++            text("largeBlob"),
++            Value::Map(BTreeMap::from([(text("read"), Value::Bool(true))])),
++        );
++    }
++    (!out.is_empty()).then_some(out)
++}
++
++/// Reads the `prf` and `largeBlob` outputs. Anything unexpected is ignored.
++pub fn extension_outputs(
++    mut outputs: BTreeMap<Value, Value>,
++) -> (Option<PrfValues>, Option<LargeBlobOutput>) {
++    let mut map = |name: &str| match outputs.remove(&text(name)) {
++        Some(Value::Map(m)) => Some(m),
++        _ => None,
++    };
++    let bytes = |v: Option<Value>| match v {
++        Some(Value::Bytes(b)) => Some(b),
++        _ => None,
++    };
++    let prf = map("prf")
++        .and_then(|mut m| match m.remove(&text("results")) {
++            Some(Value::Map(r)) => Some(r),
++            _ => None,
++        })
++        .and_then(|mut r| {
++            Some(PrfValues {
++                first: bytes(r.remove(&text("first")))?,
++                second: bytes(r.remove(&text("second"))),
++            })
++        });
++    let large_blob = map("largeBlob").and_then(|mut m| {
++        let original_size = match m.remove(&text("originalSize")) {
++            Some(Value::Integer(n)) => u64::try_from(n).ok()?,
++            _ => return None,
++        };
++        Some(LargeBlobOutput {
++            blob: bytes(m.remove(&text("blob")))?,
++            original_size,
++        })
++    });
++    (prf, large_blob)
++}
++
+ fn value_to_get_assertion_user(v: Value, loc: &str) -> Option<GetAssertionUser> {
+     let mut v = value_to_map(v, loc)?;
+     let id = v
+@@ -315,6 +396,46 @@ crate::deserialize_cbor!(GetAssertionResponse);
+ mod tests {
+     use super::*;
+ 
++    #[test]
++    fn extensions_like_a_browser() {
++        let asked: RequestAuthenticationExtensions = serde_json::from_str(
++            r#"{"prf":{"eval":{"first":"AQ","second":"Ag"}},"largeBlob":{"read":true}}"#,
++        )
++        .unwrap();
++        let all = ["prf".to_string(), "largeBlob".to_string()];
++        assert_eq!(extension_inputs(&asked, &[]), None);
++        assert_eq!(extension_inputs(&asked, &all[..1]).unwrap().len(), 1);
++
++        let request = GetAssertionRequest {
++            rp_id: "a.fr".to_string(),
++            client_data_hash: vec![0],
++            allow_list: vec![],
++            extensions: extension_inputs(&asked, &all),
++            options: None,
++            pin_uv_auth_param: None,
++            pin_uv_auth_proto: None,
++        };
++        let map: BTreeMap<u32, Value> = request.into();
++        // {"prf": {"eval": {"first": h'01', "second": h'02'}}, "largeBlob": {"read": true}}
++        let expected = b"\xa2\x63prf\xa1\x64eval\xa2\x65first\x41\x01\x66second\x41\x02\x69largeBlob\xa1\x64read\xf5";
++        assert_eq!(serde_cbor_2::to_vec(&map[&4]).unwrap(), expected);
++    }
++
++    #[test]
++    fn reads_unsigned_outputs() {
++        // {8: {"prf": {"results": {"first": h'07'}}, "largeBlob": {"blob": h'0300', "originalSize": 5}}}
++        let raw = b"\xa1\x08\xa2\x63prf\xa1\x67results\xa1\x65first\x41\x07\x69largeBlob\xa2\x64blob\x42\x03\x00\x6coriginalSize\x05";
++        let raw: BTreeMap<u32, Value> = serde_cbor_2::from_slice(raw).unwrap();
++        let response = GetAssertionResponse::try_from(raw).unwrap();
++        let (prf, blob) = extension_outputs(response.unsigned_extension_outputs.unwrap());
++        assert_eq!(prf.unwrap().first, vec![7]);
++        let blob = blob.unwrap();
++        assert_eq!((blob.blob, blob.original_size), (vec![3, 0], 5));
++
++        let (prf, blob) = extension_outputs(BTreeMap::from([(text("prf"), Value::Bool(true))]));
++        assert!(prf.is_none() && blob.is_none());
++    }
++
+     #[test]
+     fn parses_user_handle() -> Result<(), &'static str> {
+         let user_handle = vec![0x01, 0x02, 0x03, 0x04];
+diff --git a/webauthn-authenticator-rs/src/ctap2/ctap20.rs b/webauthn-authenticator-rs/src/ctap2/ctap20.rs
+index d9ae609..618d498 100644
+--- a/webauthn-authenticator-rs/src/ctap2/ctap20.rs
++++ b/webauthn-authenticator-rs/src/ctap2/ctap20.rs
+@@ -653,10 +653,15 @@ impl<T: Token, U: UiCallback> AuthenticatorBackendHashedClientData
+         };
+         let (pin_uv_auth_proto, pin_uv_auth_param) = auth_token.into_pin_uv_params();
+ 
++        let supported = self.info.extensions.clone().unwrap_or_default();
+         let ga = GetAssertionRequest {
+             rp_id: options.rp_id,
+             client_data_hash,
+             allow_list: options.allow_credentials,
++            extensions: options
++                .extensions
++                .as_ref()
++                .and_then(|e| extension_inputs(e, &supported)),
+             options: req_options,
+             pin_uv_auth_param,
+             pin_uv_auth_proto,
+@@ -675,6 +680,10 @@ impl<T: Token, U: UiCallback> AuthenticatorBackendHashedClientData
+             .credential
+             .map(|c| c.type_)
+             .ok_or(WebauthnCError::Cbor)?;
++        let (prf, large_blob) = ret
++            .unsigned_extension_outputs
++            .map(extension_outputs)
++            .unwrap_or_default();
+         let user_handle = ret.user.map(|user| user.id);
+         let signature = ret.signature.ok_or(WebauthnCError::Cbor)?;
+         let authenticator_data = ret.auth_data.ok_or(WebauthnCError::Cbor)?;
+@@ -688,8 +697,12 @@ impl<T: Token, U: UiCallback> AuthenticatorBackendHashedClientData
+                 signature,
+                 user_handle,
+             },
+-            // TODO
+-            extensions: AuthenticationExtensionsClientOutputs::default(),
++            extensions: AuthenticationExtensionsClientOutputs {
++                prf,
++                large_blob,
++                supported,
++                ..Default::default()
++            },
+             type_,
+         })
+     }
+diff --git a/webauthn-authenticator-rs/src/softtoken.rs b/webauthn-authenticator-rs/src/softtoken.rs
+index cfc8287..fa27eb6 100644
+--- a/webauthn-authenticator-rs/src/softtoken.rs
++++ b/webauthn-authenticator-rs/src/softtoken.rs
+@@ -1189,6 +1189,7 @@ mod tests {
+                 id: cred_id.to_owned(),
+                 transports: None,
+             }],
++            extensions: None,
+             options: None,
+             pin_uv_auth_param: None,
+             pin_uv_auth_proto: None,
+diff --git a/webauthn-rs-proto/src/extensions.rs b/webauthn-rs-proto/src/extensions.rs
+index 92b6d2f..bb34418 100644
+--- a/webauthn-rs-proto/src/extensions.rs
++++ b/webauthn-rs-proto/src/extensions.rs
+@@ -189,6 +189,53 @@ pub struct RequestAuthenticationExtensions {
+     /// Hmac get secret
+     #[serde(skip_serializing_if = "Option::is_none")]
+     pub hmac_get_secret: Option<HmacGetSecretInput>,
++
++    /// `prf`, sent as is to authenticators that support it. The caller hashes the inputs into salts.
++    #[serde(default, skip_serializing_if = "Option::is_none")]
++    pub prf: Option<PrfInput>,
++
++    /// `largeBlob`, sent as is to authenticators that support it.
++    #[serde(default, skip_serializing_if = "Option::is_none")]
++    pub large_blob: Option<LargeBlobInput>,
++}
++
++/// `prf` extension input.
++#[derive(Debug, Serialize, Clone, Deserialize)]
++pub struct PrfInput {
++    /// Salts for every credential.
++    pub eval: PrfValues,
++}
++
++/// One or two values of the `prf` extension: salts in a request, secrets in a response.
++#[serde_as]
++#[derive(Debug, Serialize, Clone, Deserialize)]
++pub struct PrfValues {
++    /// First value.
++    #[serde_as(as = "IfIsHumanReadable<Base64<UrlSafe, Unpadded>>")]
++    pub first: Vec<u8>,
++    /// Second value.
++    #[serde(default)]
++    #[serde_as(as = "Option<IfIsHumanReadable<Base64<UrlSafe, Unpadded>>>")]
++    pub second: Option<Vec<u8>>,
++}
++
++/// `largeBlob` extension input.
++#[derive(Debug, Serialize, Clone, Deserialize)]
++pub struct LargeBlobInput {
++    /// Read the blob stored with the credential.
++    pub read: bool,
++}
++
++/// `largeBlob` extension output: compressed (raw DEFLATE), as sent by the authenticator.
++#[serde_as]
++#[derive(Debug, Serialize, Clone, Deserialize)]
++#[serde(rename_all = "camelCase")]
++pub struct LargeBlobOutput {
++    /// Compressed blob.
++    #[serde_as(as = "IfIsHumanReadable<Base64<UrlSafe, Unpadded>>")]
++    pub blob: Vec<u8>,
++    /// Size once decompressed.
++    pub original_size: u64,
+ }
+ 
+ // Unable to create from, because it's an out of crate struct
+@@ -253,6 +300,15 @@ pub struct AuthenticationExtensionsClientOutputs {
+     /// The response to a hmac get secret request.
+     #[serde(default)]
+     pub hmac_get_secret: Option<HmacGetSecretOutput>,
++    /// Secrets returned by the `prf` extension.
++    #[serde(default, skip_serializing_if = "Option::is_none")]
++    pub prf: Option<PrfValues>,
++    /// Blob returned by the `largeBlob` extension.
++    #[serde(default, rename = "largeBlob", skip_serializing_if = "Option::is_none")]
++    pub large_blob: Option<LargeBlobOutput>,
++    /// Extensions the authenticator says it supports.
++    #[serde(default)]
++    pub supported: Vec<String>,
+ }
+ 
+ #[cfg(feature = "wasm")]

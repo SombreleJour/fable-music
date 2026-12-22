@@ -1,0 +1,28 @@
+const MIN_CONTRAST = 4.5; // WCAG AA, normal text
+
+const parse = (hex) => {
+  const h = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(hex || '')?.[1];
+  if (!h) return null;
+  return (h.length === 3 ? [...h].map((c) => c + c) : h.match(/../g)).map((c) => parseInt(c, 16));
+};
+const luminance = (rgb) => {
+  const [r, g, b] = rgb.map((c) => { const x = c / 255; return x <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4; });
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+};
+
+export function contrast(a, b) {
+  const [hi, lo] = [luminance(parse(a)), luminance(parse(b))].sort((x, y) => y - x);
+  return (hi + 0.05) / (lo + 0.05);
+}
+
+// The background to put under `text`: `color` itself when it is readable, else darkened step by step.
+// null when a color is not plain hexadecimal, or when the text is dark: nothing to correct.
+export function readableFill(color, text) {
+  const rgb = parse(color);
+  if (!rgb || !parse(text) || luminance(parse(text)) < 0.5) return null;
+  for (let k = 1; k > 0; k -= 0.01) {
+    const hex = `#${rgb.map((c) => Math.round(c * k).toString(16).padStart(2, '0')).join('')}`;
+    if (contrast(hex, text) >= MIN_CONTRAST) return hex;
+  }
+  return null;
+}

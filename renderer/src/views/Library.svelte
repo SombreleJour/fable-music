@@ -14,6 +14,7 @@
   import { ensureLibrary, libraryStatus } from '../stores/library.js';
   import { t, tr } from '../i18n/index.js';
   import { artwork } from '../lib/format.js';
+  import { filterItems } from '../lib/search.js';
 
   let { tab = 'songs' } = $props();
   let songs = $derived($librarySongs || []);
@@ -21,10 +22,11 @@
   let loading = $state('');
   let filter = $state('');
   let selection = $state.raw(clearSelection());
+  const ALBUM_LIMIT = 600;
 
-  const match = (a, q) => [a?.name, a?.artistName, a?.albumName].some((s) => s?.toLowerCase().includes(q));
-  let shownSongs = $derived(filter ? songs.filter((t) => match(t.attributes, filter.toLowerCase())) : songs);
-  let shownAlbums = $derived(filter ? albums.filter((t) => match(t.attributes, filter.toLowerCase())) : albums);
+  const texts = ({ attributes: a }) => [a?.name, a?.artistName, a?.albumName];
+  let shownSongs = $derived(filterItems(songs, filter, texts));
+  let shownAlbums = $derived(filterItems(albums, filter, texts));
 
   async function load(force = false) {
     if (tab === 'songs') await ensureLibrary({ force });
@@ -81,7 +83,7 @@
   />
 {:else}
   <div class="grid">
-    {#each shownAlbums.slice(0, 600) as a (a.id)}
+    {#each shownAlbums.slice(0, ALBUM_LIMIT) as a (a.id)}
       <button class="card" onclick={() => go('album', { id: a.id, library: true })}>
         <img src={artwork(a.attributes, 180)} alt="" loading="lazy" />
         <strong>{a.attributes.name}</strong>
@@ -89,4 +91,7 @@
       </button>
     {/each}
   </div>
+  {#if shownAlbums.length > ALBUM_LIMIT}
+    <p class="more">{$t('{n} albums de plus : affine le filtre pour les voir.', { n: shownAlbums.length - ALBUM_LIMIT })}</p>
+  {/if}
 {/if}

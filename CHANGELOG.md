@@ -1,5 +1,16 @@
 # Journal des modifications
 
+## 1.2.0
+- **Connexion avec l'iPhone** : « Se connecter avec un iPhone » fonctionne. Un QR code s'affiche, et le Bluetooth doit être activé sur l'ordinateur et sur l'iPhone.
+- **Fenêtre de connexion** : les pages d'Apple n'ont accès qu'à leurs propres cookies (ni caméra, ni position, ni notifications).
+- **Enregistrement des playlists** : les changements faits ailleurs pendant une modification sont fusionnés, et l'application prévient avant de fermer si tout n'est pas enregistré.
+- **Lecture** : l'icône à gauche d'un morceau le met en pause s'il est en cours, puis le reprend ; bouton « Aléatoire » sur la page d'un album ; message court quand une commande de lecture échoue.
+- **Recherche** : photo des artistes, albums sur une seule rangée avec « Tout afficher », nom proche proposé quand Apple ne trouve rien.
+- **Filtres** : accents, ordre des mots et fautes de frappe tolérés.
+- **Colonnes** : à déplacer, masquer et afficher depuis les en-têtes ; genre et dates plus lisibles.
+- **Accessibilité** : flèches Haut et Bas et Entrée dans les listes, focus gardé dans les menus et les fenêtres, boutons plus contrastés.
+- **Sécurité du paquet** : l'exécutable installé ne peut plus servir à lancer du code Node (variables d'environnement et options de débogage ignorées) ; outils de fabrication mis à jour.
+
 ## 1.1.0
 - **Dossiers de playlists** :
   - créer, renommer, déplacer et supprimer des dossiers et des sous-dossiers, avec une page par dossier ;

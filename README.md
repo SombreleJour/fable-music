@@ -14,6 +14,8 @@ Client de bureau **non officiel** pour Apple Music sous Linux. Il est construit 
   - actualisation automatique des changements faits ailleurs ;
   - un seul envoi à Apple par lot de modifications.
 - **Pages Artiste et Album**, avec liens cliquables partout. Colonne « Ajouté le » : date d'ajout de l'album à la bibliothèque.
+- **Connexion** par mot de passe ou avec un iPhone (QR code et Bluetooth).
+- **Filtres** qui tolèrent les accents, l'ordre des mots et les fautes de frappe ; colonnes à organiser depuis les en-têtes.
 - **Recherche**, page **NEW** (sorties des artistes favoris), **file d'attente** modifiable.
 - **Réglages** :
   - interface : thèmes, accent, densité, colonnes, raccourcis, zoom, langue FR/EN ;
@@ -25,7 +27,7 @@ Client de bureau **non officiel** pour Apple Music sous Linux. Il est construit 
 
 ### Ubuntu, Debian, Mint, Pop!_OS (paquet .deb)
 ```bash
-sudo apt install ./fable-music_1.1.0_amd64.deb
+sudo apt install ./fable-music_1.2.0_amd64.deb
 ```
 Pour une mise à jour, la même commande remplace l'ancienne version, sans toucher à tes données ni à ta session.
 
@@ -33,8 +35,8 @@ L'application apparaît dans le menu sous le nom **Fable Music** ; on peut aussi
 
 ### Autres distributions (archive .tar.gz)
 ```bash
-tar xzf fable-music-1.1.0.tar.gz
-cd fable-music-1.1.0
+tar xzf fable-music-1.2.0.tar.gz
+cd fable-music-1.2.0
 ./fable-music
 ```
 
@@ -50,6 +52,7 @@ sudo chown root:root chrome-sandbox && sudo chmod 4755 chrome-sandbox
 ### Premier lancement
 - Widevine est téléchargé (quelques secondes).
 - Une fenêtre de connexion Apple s'ouvre. Le mot de passe et la double authentification restent sur la page d'Apple.
+- « Se connecter avec un iPhone » affiche un QR code à scanner : le Bluetooth doit être activé sur l'ordinateur et sur l'iPhone.
 - La session dure ensuite environ six mois.
 
 ## Problèmes fréquents
@@ -108,6 +111,7 @@ pnpm dist                                 # → dist/fable-music_<version>_amd64
 main/          processus principal : fenêtre, protocole app://, IPC, permissions, connexion, jeton, journal
 preload.cjs    seul pont entre l'interface et Node (liste fixe d'appels)
 renderer/      interface Svelte : api/ (Apple), player/ (MusicKit, effets), lib/ (logique testée), i18n/, views/, components/
+native/        licences, modification et recette du module main/passkey/webauthn.node (connexion avec l'iPhone)
 defaults/user/ réglages et thèmes copiés dans ~/.config/fable-music/user au premier lancement
 build/         icône et ressources de paquetage
 scripts/       génération de l'icône

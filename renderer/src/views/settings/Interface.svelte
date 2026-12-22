@@ -3,6 +3,7 @@
   import { onMount } from 'svelte';
   import { prefs, patchUserFile, zoom, setZoom, stepZoom } from '../../stores/app.js';
   import { comboOf, DEFAULTS } from '../../lib/config.js';
+  import { COLUMN_LABELS, hiddenColumns, showColumn, hideColumn } from '../../lib/columns.js';
   import { safe } from '../../actions.js';
 
   let themes = $state([]);
@@ -15,13 +16,8 @@
   const setLayout = safe((patch) => patchUserFile('layout', patch));
 
   // Track list columns
-  const COLUMN_LABELS = {
-    index: '#', artwork: 'Pochette', title: 'Titre', artist: 'Artiste', album: 'Album', duration: 'Durée',
-    genreNames: 'Genre', releaseDate: 'Date de sortie', dateAdded: 'Ajouté le', trackNumber: 'N° de piste', composerName: 'Compositeur',
-  };
-  const DEFAULT_WIDTH = { dateAdded: 100, index: 44, artwork: 48, title: '2fr', artist: '1.4fr', album: '1.4fr', duration: 64, genreNames: '1fr', releaseDate: 110, trackNumber: 60, composerName: '1fr' };
   let cols = $derived(l.trackColumns);
-  const hidden = $derived(Object.keys(COLUMN_LABELS).filter((id) => !cols.some((x) => x.id === id)));
+  const hidden = $derived(hiddenColumns(cols));
   const saveCols = (next) => setLayout({ trackColumns: next });
   function moveCol(i, d) {
     const next = [...cols];
@@ -30,8 +26,8 @@
     [next[i], next[j]] = [next[j], next[i]];
     saveCols(next);
   }
-  const removeCol = (i) => saveCols(cols.filter((_, x) => x !== i));
-  const addCol = (id) => saveCols([...cols, { id, width: DEFAULT_WIDTH[id] }]);
+  const removeCol = (i) => saveCols(hideColumn(cols, cols[i].id));
+  const addCol = (id) => saveCols(showColumn(cols, id));
   function setWidth(i, raw) {
     const v = String(raw).trim();
     const width = /^\d+$/.test(v) ? Number(v) : /^\d+(\.\d+)?fr$/.test(v) ? v : null;

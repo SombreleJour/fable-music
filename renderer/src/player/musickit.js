@@ -5,6 +5,7 @@ import { moveIndexes } from '../lib/list.js';
 import { toQueue, trackId, withAppleId } from '../lib/queue.js';
 import { onTrackChange } from './effects.js';
 import { tr } from '../i18n/index.js';
+import { toast } from '../stores/app.js';
 
 export const player = writable({
   playing: false, item: null, time: 0, duration: 0, volume: 1, shuffle: false, repeat: 0, error: '',
@@ -89,6 +90,8 @@ export function setQuality(q) {
   if (mk) mk.bitrate = MusicKit.PlaybackBitrate?.[q] ?? 256;
 }
 
+const failure = (e) => tr('Lecture impossible : {reason}', { reason: e?.errorCode || e?.message || tr('erreur inconnue') });
+
 function wire() {
   const E = MusicKit.Events;
   const sync = () => player.update((p) => ({
@@ -126,7 +129,7 @@ function wire() {
   mk.addEventListener(E.queuePositionDidChange, syncQueue);
   syncQueue();
   mk.addEventListener(E.mediaPlaybackError, (e) => player.update((p) => ({
-    ...p, error: tr('Lecture impossible : {reason}', { reason: e?.errorCode || e?.message || tr('erreur inconnue') }),
+    ...p, error: failure(e),
   })));
   sync();
 }
@@ -156,9 +159,17 @@ export async function playTracks(tracks, index) {
 
 export const playNext = (tracks) => mk?.playNext({ items: prepare(tracks).items });
 export const playLater = (tracks) => mk?.playLater({ items: prepare(tracks).items });
-export const toggle = () => (mk?.isPlaying ? mk.pause() : mk?.play());
-export const next = () => mk?.skipToNextItem();
-export const previous = () => (mk?.currentPlaybackTime > 3 ? mk.seekToTime(0) : mk?.skipToPreviousItem());
+// Player buttons and shortcuts: a refusal is shown instead of being lost.
+const shown = (fn) => async () => {
+  try { await fn(); } catch (e) {
+    if (e?.name === 'AbortError') return; // a play cut short by the next click
+    console.warn('[lecture] commande refusée :', e?.message || e);
+    toast(failure(e), 'error');
+  }
+};
+export const toggle = shown(() => (mk?.isPlaying ? mk.pause() : mk?.play()));
+export const next = shown(() => mk?.skipToNextItem());
+export const previous = shown(() => (mk?.currentPlaybackTime > 3 ? mk.seekToTime(0) : mk?.skipToPreviousItem()));
 export const seek = (t) => mk?.seekToTime(t);
 export const setVolume = (v) => { if (mk) mk.volume = v; };
 export const toggleShuffle = () => { if (mk) mk.shuffleMode = mk.shuffleMode === 1 ? 0 : 1; };

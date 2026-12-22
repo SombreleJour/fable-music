@@ -1,6 +1,9 @@
 <script>
+  import { tick as settled } from 'svelte';
   import { dialog, closeDialog, editablePlaylists } from '../stores/app.js';
   import { t } from '../i18n/index.js';
+  import { filterItems } from '../lib/search.js';
+  import { trapTab, returnFocus } from '../lib/focus.js';
 
   let value = $state('');
   let filter = $state('');
@@ -11,18 +14,36 @@
     filter = '';
   });
   let lists = $derived($dialog?.kind === 'pick'
-    ? editablePlaylists().filter((p) => p.attributes.name.toLowerCase().includes(filter.toLowerCase()))
+    ? filterItems(editablePlaylists(), filter, (p) => [p.attributes.name])
     : []);
   let many = $derived($dialog?.kind === 'many'
-    ? $dialog.options.filter((o) => o.label.toLowerCase().includes(filter.toLowerCase()))
+    ? filterItems($dialog.options, filter, (o) => [o.label])
     : []);
   const tick = (v) => { ticked = ticked.includes(v) ? ticked.filter((x) => x !== v) : [...ticked, v]; };
   const focus = (el) => el.focus();
+  // Runs before the field inside takes the focus: remembers where to give it back.
+  let box = $state(null);
+  let origin = null;
+  $effect.pre(() => {
+    if ($dialog && !origin) origin = document.activeElement;
+    else if (!$dialog && origin) {
+      const from = origin;
+      origin = null;
+      settled().then(() => returnFocus(from));
+    }
+  });
+  let pressedOutside = false; // only a click that starts and ends outside closes the dialog
 </script>
 
 {#if $dialog}
-  <div class="backdrop" role="presentation" onclick={(e) => e.target === e.currentTarget && closeDialog(null)}>
-    <div class="dialog" role="dialog" aria-modal="true" aria-label={$t($dialog.title)}>
+  <div
+    class="backdrop"
+    role="presentation"
+    onpointerdown={(e) => (pressedOutside = e.target === e.currentTarget)}
+    onpointerup={(e) => (pressedOutside &&= e.target === e.currentTarget)}
+    onclick={(e) => pressedOutside && e.target === e.currentTarget && closeDialog(null)}
+  >
+    <div class="dialog" bind:this={box} role="dialog" aria-modal="true" aria-label={$t($dialog.title)}>
       <h2>{$t($dialog.title)}</h2>
       {#if $dialog.kind === 'ask'}
         <form onsubmit={(e) => { e.preventDefault(); closeDialog(value.trim() || ($dialog.multiline ? '' : null)); }}>
@@ -69,4 +90,8 @@
   </div>
 {/if}
 
-<svelte:window onkeydown={(e) => $dialog && e.key === 'Escape' && closeDialog(null)} />
+<svelte:window onkeydown={(e) => {
+  if (!$dialog) return;
+  if (e.key === 'Escape') closeDialog(null);
+  else if (box) trapTab(e, box);
+}} />

@@ -70,7 +70,7 @@ function registerIpc() {
   }));
   handle('auth:signin', async () => ({
     developerToken: await getDeveloperToken(dataDir),
-    cookies: await signIn(win),
+    cookies: await signIn(win, { english: inEnglish() }),
   }));
   handle('auth:refresh-token', () => getDeveloperToken(dataDir, { force: true }));
   handle('auth:signout', forgetAppleSession);
@@ -123,8 +123,10 @@ function registerIpc() {
   });
 }
 
+const inEnglish = () => String(readUserFiles(userDir).config.language).startsWith('en');
+
 function leaveUnsaved() {
-  const en = String(readUserFiles(userDir).config.language).startsWith('en');
+  const en = inEnglish();
   return dialog.showMessageBoxSync(win, {
     type: 'question',
     message: en ? 'Some playlist changes are not saved yet.' : 'Des modifications de playlist ne sont pas encore enregistrées.',
