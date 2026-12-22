@@ -12,11 +12,16 @@
   import { trackMenu, playShuffled, safe } from '../actions.js';
   import { playlistMenu } from '../playlistActions.js';
   import { isPlayable } from '../lib/queue.js';
+  import { sameTracks, noteWrite, awaitsAddition, isOldList, mergeRemote, inTurn } from '../lib/playlistsync.js';
+  import { watchUnsaved } from '../lib/unsaved.js';
   import { autoRefresh } from '../lib/refresh.js';
   import { t, tr, confirmT } from '../i18n/index.js';
   import { artwork, plural, date } from '../lib/format.js';
 
-  let { id } = $props();
+  let { id: shownId } = $props();
+  // Fixed for the life of the page: once the page is left, the prop already names the next playlist.
+  // svelte-ignore state_referenced_locally
+  const id = shownId;
 
   let meta = $state(null);
   let loaded = $state(false);
@@ -28,6 +33,8 @@
   let saving = $state(false);
   let deleted = false; // set from outside too, see playlistActions
   let saveQueued = false;
+  let running = null; // the save in progress, with the check that follows it
+  let sending = false; // true until Apple has accepted the list
   let timer = null;
   let nameInput = $state('');
   let descInput = $state('');
@@ -38,12 +45,16 @@
   let canEdit = $derived(!!meta?.attributes?.canEdit && loaded);
   let dirty = $derived(!sameOrder(draft.items, saved));
   let autoSave = $derived($prefs.config.autoSaveDelayMs > 0);
+  // The same as plain functions: a save may outlive the page, and $derived values stop with it.
+  const isDirty = () => !sameOrder(draft.items, saved);
+  const canSave = () => loaded && !deleted && !!meta?.attributes?.canEdit && isDirty();
   let count = $derived(selection.selected.size);
   let minutes = $derived(Math.round(draft.items.reduce((s, t) => s + (t.attributes?.durationInMillis || 0), 0) / 60000));
 
   onMount(async () => {
     try {
-      meta = await pl.get(id);
+      const first = await pl.peek(id); // before the tracks: a change made meanwhile will show as a difference
+      meta = first.meta;
       if (!meta?.attributes?.name) throw new Error(tr('Cette playlist n’existe plus.'));
       nameInput = meta.attributes.name;
       descInput = meta.attributes.description?.standard ?? '';
@@ -51,11 +62,12 @@
       const items = withKeys(await pl.tracks(id, (p) => (progress = p.length)));
       saved = items;
       draft = createDraft(items);
+      signature = first.signature;
       loaded = true;
     } catch (e) {
       loadError = e.message;
     }
-    viewKeys.handler = onKey;
+    if (!closed) viewKeys.handler = onKey; // the next page may already have the keyboard
   });
 
   // --- Automatic refresh: changes made from another page, another device or Apple's side. ---
@@ -67,7 +79,7 @@
   const REREAD_AFTER_ADD_MS = [0, 1500, 4000, 8000]; // Apple may need a few seconds to show an addition
 
   // Never over unsaved work, a drag in progress, or a save Apple may not show yet.
-  const canRefresh = () => loaded && !closed && !deleted && !saving && !dirty && !dragging && !reading && Date.now() - savedAt > 5000;
+  const canRefresh = () => loaded && !closed && !deleted && !saving && !isDirty() && !dragging && !reading && Date.now() - savedAt > 5000;
 
   // full: read every track; otherwise only when the cheap check sees a difference. True when the list changed.
   async function refresh(full) {
@@ -79,8 +91,10 @@
       const now = await pl.peek(id);
       if (!now.meta?.attributes?.name) throw new Error(tr('Cette playlist n’existe plus.'));
       if (!full && now.signature === signature) return false;
-      const fresh = mergeKeys(before.items, await pl.tracks(id));
+      const read = await pl.tracks(id);
       reading = false;
+      if (isOldList(id, read)) return false; // Apple does not show the last save yet
+      const fresh = mergeKeys(before.items, read);
       if (draft !== before || !canRefresh()) return false; // edited meanwhile: next time
       signature = now.signature;
       const old = meta.attributes;
@@ -121,7 +135,7 @@
     if (c.id === id && c.deleted !== undefined) {
       deleted = c.deleted;
       if (deleted) clearTimeout(timer);
-      else if (dirty) saveLater(); // not deleted after all: the changes it held back are still to be saved
+      else if (isDirty()) saveLater(); // not deleted after all: the changes it held back are still to be saved
       return;
     }
     if (c.id === id || c.id === null) refreshAfterAdd();
@@ -132,8 +146,23 @@
     stopRefresh();
     stopTouched();
     if (viewKeys.handler === onKey) viewKeys.handler = null;
+    leave().finally(stopWatching);
+  });
+
+  // Leaving the page: saves, or drops the changes when saving is manual and the answer is no.
+  let dropped = false;
+  async function leave() {
     clearTimeout(timer);
-    if (!deleted && canEdit && dirty && (autoSave || confirmT('Enregistrer les modifications de la playlist ?'))) save();
+    if (!dropped && canSave()) {
+      if ($prefs.config.autoSaveDelayMs > 0 || confirmT('Enregistrer les modifications de la playlist ?')) return save();
+      dropped = true;
+    }
+    return running;
+  }
+  const stopWatching = watchUnsaved({
+    pending: () => !dropped && !deleted && (sending || canSave()),
+    saveSoon: () => { if ($prefs.config.autoSaveDelayMs > 0) save(); },
+    leave,
   });
 
   function saveLater() {
@@ -148,35 +177,96 @@
     saveLater();
   }
 
-  const sameTrack = (a, b) =>
-    (a.attributes?.playParams?.catalogId || a.id) === (b.attributes?.playParams?.catalogId || b.id);
-
-  async function save() {
+  // Resolves once everything is saved, including what was changed during the save.
+  function save() {
     clearTimeout(timer);
-    if (!canEdit || !dirty || deleted) return;
-    if (saving) { saveQueued = true; return; }
+    if (running) { saveQueued = true; return running; }
+    if (!canSave()) return Promise.resolve();
     saving = true;
-    const target = draft.items;
+    running = (async () => {
+      do { saveQueued = false; await saveOnce(); } while (saveQueued && canSave());
+    })().finally(() => { running = null; saving = false; });
+    return running;
+  }
+
+  async function saveOnce() {
+    let target = null;
+    sending = true;
     try {
-      await pl.replaceTracks(id, target);
-      saved = target; // Apple accepted it: a failed re-read below must not roll it back
-      const fresh = await pl.tracks(id);
-      if (fresh.length === target.length && fresh.every((t, i) => sameTrack(t, target[i]))) {
-        saved = target;
+      await inTurn(id, async () => {
+        await takeRemoteChanges();
+        if (!canSave()) return;
+        const items = draft.items;
+        await pl.replaceTracks(id, items);
+        noteWrite(id, saved, items);
+        saved = target = items; // Apple accepted it: a failed re-read below must not roll it back
         savedAt = Date.now();
-      } else {
-        const items = withKeys(fresh);
-        saved = items;
-        draft = replaceItems(draft, items);
-        toast('Apple a renvoyé une liste différente : la playlist a été rechargée.', 'error');
-      }
+      });
     } catch (e) {
       draft = replaceItems(draft, saved);
       toast(tr('Échec de l’enregistrement, retour au dernier état confirmé ({reason})', { reason: e.message }), 'error');
     } finally {
-      saving = false;
-      if (saveQueued) { saveQueued = false; save(); }
+      sending = false;
     }
+    if (target) await confirmSaved(target);
+  }
+
+  const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+
+  // New list from Apple under the changes on screen. Undo history is dropped: going back would erase what came from elsewhere.
+  function rebase(items, base) {
+    draft = createDraft(items);
+    saved = base;
+    selection = pruneSelection(selection, items.map((t) => t.key));
+  }
+
+  // The save replaces the whole list: first bring in what was changed elsewhere since the last read.
+  async function takeRemoteChanges() {
+    const now = await pl.peek(id);
+    if (!now.meta?.attributes?.name) throw new Error(tr('Cette playlist n’existe plus.'));
+    if (now.signature === signature && !awaitsAddition(id, saved)) return;
+    let fresh;
+    for (const ms of REREAD_AFTER_ADD_MS) {
+      await pause(ms);
+      fresh = await pl.tracks(id);
+      if (!awaitsAddition(id, fresh)) break;
+      fresh = null;
+    }
+    if (!fresh) throw new Error(tr('Apple n’affiche pas encore les morceaux tout juste ajoutés. Réessaie dans un instant.'));
+    const merged = mergeRemote(id, saved, fresh, draft.items);
+    if (merged.changed) rebase(merged.items, merged.saved);
+    signature = now.signature;
+  }
+
+  // Apple may show the old list for a few seconds: only a difference that lasts counts.
+  const CONFIRM_AFTER_MS = [0, 1500, 4000];
+  async function confirmSaved(target) {
+    let fresh;
+    for (const ms of CONFIRM_AFTER_MS) {
+      await pause(ms);
+      if (closed || deleted || saveQueued) return; // nothing to show, or a newer save follows
+      try {
+        const now = await pl.peek(id);
+        fresh = await pl.tracks(id);
+        signature = now.signature;
+      } catch (e) {
+        console.warn('[playlist] enregistrée, relecture impossible :', e.message);
+        return;
+      }
+      if (sameTracks(fresh, target)) return;
+    }
+    if (isOldList(id, fresh)) return console.warn('[playlist] enregistrée, Apple montre encore l’ancienne liste');
+    const merged = mergeRemote(id, target, fresh, draft.items);
+    const onlyAdded = merged.saved.length > target.length && sameTracks(merged.saved, fresh);
+    if (draft.items !== target) {
+      if (merged.changed) rebase(merged.items, merged.saved);
+    } else {
+      const items = mergeKeys(target, fresh);
+      saved = items;
+      draft = onlyAdded ? createDraft(items) : replaceItems(draft, items);
+      selection = pruneSelection(selection, items.map((t) => t.key));
+    }
+    if (!onlyAdded) toast('Apple a renvoyé une liste différente : la playlist a été rechargée.', 'error');
   }
 
   const sel = () => selection.selected;

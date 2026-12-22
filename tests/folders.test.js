@@ -157,3 +157,9 @@ test('allOrEmpty: "no related resources" after a first page is an error, not a s
     : new Response(JSON.stringify({ data: [{ id: '1' }], next: '/v1/me/library/playlists/p/tracks?offset=100' })));
   await assert.rejects(tracks('p'), /404/);
 });
+
+test('mergeKeys: a track that came back under another library id keeps its row', () => {
+  const t = (id, catalogId) => ({ id, attributes: { playParams: { catalogId } } });
+  const fresh = mergeKeys([{ ...t('i.old', '7'), key: 'k7' }, { ...t('i.b', '8'), key: 'k8' }], [t('i.new', '7'), t('i.b', '8')]);
+  assert.deepEqual(fresh.map((x) => x.key), ['k7', 'k8']);
+});

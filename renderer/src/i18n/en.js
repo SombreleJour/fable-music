@@ -402,4 +402,6 @@ export default {
   'toutes les semaines': 'every week',
   'Ajouté le': 'Date added',
   'Créée le {date}': 'Created {date}',
+  'Apple n’affiche pas encore les morceaux tout juste ajoutés. Réessaie dans un instant.': 'Apple does not show the songs just added yet. Try again in a moment.',
+  '{file} contient une erreur : corrige-le dans Réglages avancés. Rien n’a été modifié.': '{file} contains an error: fix it in Advanced settings. Nothing was changed.',
 };

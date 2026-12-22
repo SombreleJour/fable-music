@@ -14,6 +14,17 @@
   let lastVolume = 1;
   let volumeIcon = $derived($player.volume === 0 ? 'volumeOff' : $player.volume < 0.5 ? 'volumeLow' : 'volume');
 
+  // While the slider is held, the player's own updates must not move it.
+  let held = $state(null);
+  let seeking = 0;
+  function release(e) {
+    const n = ++seeking;
+    Promise.resolve(seek(+e.currentTarget.value))
+      .catch((err) => console.warn('[lecture] saut impossible :', err?.message || err))
+      .finally(() => { if (n === seeking) { seeking = 0; held = null; } });
+  }
+  const letGo = () => setTimeout(() => { if (!seeking) held = null; }); // released where it started: no change event
+
   function toggleMute() {
     if ($player.volume > 0) { lastVolume = $player.volume; setVolume(0); } else setVolume(lastVolume || 1);
   }
@@ -44,7 +55,7 @@
     </div>
     <div class="seek">
       <span>{clock($player.time)}</span>
-      <input type="range" min="0" max={$player.duration || 0} step="1" value={$player.time} onchange={(e) => seek(+e.currentTarget.value)} aria-label={$t('Position')} />
+      <input type="range" min="0" max={$player.duration || 0} step="1" value={held ?? $player.time} oninput={(e) => (held = +e.currentTarget.value)} onchange={release} onpointerup={letGo} onpointercancel={letGo} aria-label={$t('Position')} />
       <span>{clock($player.duration)}</span>
     </div>
     {#if $player.error}<p class="error small">{$player.error}</p>{/if}

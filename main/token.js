@@ -5,6 +5,8 @@ import path from 'node:path';
 const JWT = /eyJ[\w-]+\.eyJ[\w-]+\.[\w-]+/g;
 const UA = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36';
 
+const TIMEOUT_MS = 30_000;
+
 const jwtPayload = (jwt) => JSON.parse(Buffer.from(jwt.split('.')[1], 'base64url').toString());
 
 // The bundle holds several JWTs: keep the one valid for apple.com origins that expires last.
@@ -27,14 +29,20 @@ export function findBundlePath(html) {
 
 export async function getDeveloperToken(dataDir, { fetchImpl = fetch, force = false } = {}) {
   const cacheFile = path.join(dataDir, 'developer-token.json');
+  let cached = null;
   if (!force) {
-    try {
-      const c = JSON.parse(await fs.readFile(cacheFile, 'utf8'));
-      if (c.exp * 1000 > Date.now() + 86_400_000) return c.token; // refetch one day before expiry
-    } catch { /* no cache yet */ }
+    try { cached = JSON.parse(await fs.readFile(cacheFile, 'utf8')); } catch { /* no cache yet */ }
+    if (cached?.exp * 1000 > Date.now() + 86_400_000) return cached.token; // refetch one day before expiry
   }
+  try { return await fetchToken(cacheFile, fetchImpl); } catch (e) {
+    if (cached?.exp * 1000 > Date.now()) return cached.token; // still valid: good enough until Apple answers
+    throw e;
+  }
+}
+
+async function fetchToken(cacheFile, fetchImpl) {
   const get = async (url) => {
-    const r = await fetchImpl(url, { headers: { 'user-agent': UA } });
+    const r = await fetchImpl(url, { headers: { 'user-agent': UA }, signal: AbortSignal.timeout(TIMEOUT_MS) });
     if (!r.ok) throw new Error(`GET ${url} → ${r.status}`);
     return r.text();
   };

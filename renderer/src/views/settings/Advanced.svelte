@@ -4,6 +4,7 @@
   import { am } from '../../api/client.js';
   import { prefs, patchUserFile, toast } from '../../stores/app.js';
   import { safe } from '../../actions.js';
+  import { settleUnsaved } from '../../lib/unsaved.js';
 
   let diag = $state(null);
   let apiPath = $state('/v1/me/storefront');
@@ -26,6 +27,7 @@
   });
   const reinstallWidevine = safe(async () => {
     if (!confirmT('Réinstaller Widevine ? L’application va redémarrer et retélécharger le module (quelques secondes).')) return;
+    await settleUnsaved(); // the restart does not wait
     await window.app.advanced.reinstallWidevine();
   });
   const resetUser = safe(async () => {

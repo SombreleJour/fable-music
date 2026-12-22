@@ -4,7 +4,7 @@
   const W = 260;
   let height = $derived(items.length * 32 + 12);
   let left = $derived(Math.min(x, window.innerWidth - W - 8));
-  let top = $derived(Math.min(y, window.innerHeight - height - 8));
+  let top = $derived(Math.max(8, Math.min(y, window.innerHeight - height - 8)));
 </script>
 
 <svelte:window onclick={onclose} onblur={onclose} onkeydown={(e) => e.key === 'Escape' && onclose()} />

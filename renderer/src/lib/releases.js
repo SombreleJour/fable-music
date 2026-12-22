@@ -7,7 +7,11 @@ export function releaseKind(album) {
   return 'album';
 }
 
-const isoDay = (ms) => new Date(ms).toISOString().slice(0, 10);
+// The user's own day: in UTC, a release of the day would still be "upcoming" just after midnight in France.
+const isoDay = (ms) => {
+  const d = new Date(ms);
+  return [d.getFullYear(), d.getMonth() + 1, d.getDate()].map((n) => String(n).padStart(2, '0')).join('-');
+};
 
 // artistViews: [{ artist: {id, name}, albums: [album, ...] }] (albums from every view, duplicates allowed)
 export function mergeReleases(artistViews, { now = Date.now(), days = 30 } = {}) {

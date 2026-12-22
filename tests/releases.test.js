@@ -53,3 +53,12 @@ test('date(): plain days and full timestamps, invalid → empty', () => {
   assert.equal(date('pas une date'), '');
   assert.equal(date(undefined), '');
 });
+
+test('a release of the day is out from midnight, local time', () => {
+  const tz = process.env.TZ;
+  process.env.TZ = 'Europe/Paris';
+  try {
+    const r = mergeReleases([{ artist, albums: [al('today', '2026-12-18')] }], { now: Date.parse('2026-12-18T00:30:00+01:00') });
+    assert.deepEqual([r.recent.length, r.upcoming.length], [1, 0]);
+  } finally { if (tz === undefined) delete process.env.TZ; else process.env.TZ = tz; }
+});

@@ -20,6 +20,7 @@
   let busy = $state(false);
   let selection = $state.raw(clearSelection());
   let timer;
+  let asked = 0; // only the latest search may show its results
 
   function onInput() {
     clearTimeout(timer);
@@ -28,15 +29,17 @@
 
   const run = safe(async () => {
     const q = term.trim();
-    if (!q) return;
+    const mine = ++asked;
+    if (!q) return void (busy = false);
     busy = true;
     try {
       const r = await catalog.search($storefront, q);
+      if (mine !== asked) return;
       results = { ...r, songs: withKeys(r.songs) };
       Object.assign(last, { term, results });
       selection = clearSelection();
     } finally {
-      busy = false;
+      if (mine === asked) busy = false;
     }
   });
 

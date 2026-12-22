@@ -1,5 +1,5 @@
 <script module>
-  const last = { data: null, at: 0, artists: 0 };
+  const last = { data: null, at: 0, artists: 0, days: 0 };
 </script>
 
 <script>
@@ -41,13 +41,14 @@
   }
 
   async function show(artists, at) {
-    data = await news.releases($storefront, artists, $prefs.config.newDays);
+    const days = $prefs.config.newDays;
+    data = await news.releases($storefront, artists, days);
     favoritesAt = at;
     artistCount = artists.length;
-    Object.assign(last, { data, at, artists: artists.length });
+    Object.assign(last, { data, at, artists: artists.length, days });
   }
 
-  onMount(() => { if (!last.data) load(); });
+  onMount(() => { if (!last.data || last.days !== $prefs.config.newDays) load(); });
 </script>
 
 <header class="page-head">

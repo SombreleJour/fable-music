@@ -1,4 +1,4 @@
-import { app, BrowserWindow, components, ipcMain, Menu, net, protocol, session } from 'electron';
+import { app, BrowserWindow, components, dialog, ipcMain, Menu, net, protocol, session } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -32,6 +32,8 @@ protocol.registerSchemesAsPrivileged([
 let win = null;
 // Account-bound caches: dropped when switching Apple account.
 const ACCOUNT_CACHES = ['library-songs', 'favorite-artists', 'pinned-playlists'];
+// The pins are kept on sign-out: nothing can rebuild them, and another account does not see them.
+const REBUILT_CACHES = ['library-songs', 'favorite-artists'];
 const dropCache = (key) => fs.rmSync(path.join(cacheDir, `${key}.json`), { force: true });
 
 // Only what playback and the UI need: DRM (Widevine), clipboard writes ("copy link"), fullscreen.
@@ -58,6 +60,7 @@ function handle(channel, fn) {
 async function forgetAppleSession() {
   await signOut();
   await session.fromPartition('persist:app').clearStorageData({ storages: ['localstorage'] });
+  REBUILT_CACHES.forEach(dropCache);
 }
 
 function registerIpc() {
@@ -120,6 +123,19 @@ function registerIpc() {
   });
 }
 
+function leaveUnsaved() {
+  const en = String(readUserFiles(userDir).config.language).startsWith('en');
+  return dialog.showMessageBoxSync(win, {
+    type: 'question',
+    message: en ? 'Some playlist changes are not saved yet.' : 'Des modifications de playlist ne sont pas encore enregistrées.',
+    detail: en ? 'If you leave now, they may be lost.' : 'Si tu quittes maintenant, elles peuvent être perdues.',
+    buttons: en ? ['Stay', 'Leave without saving'] : ['Rester', 'Quitter sans enregistrer'],
+    defaultId: 0,
+    cancelId: 0,
+    noLink: true,
+  }) === 1;
+}
+
 async function createWindow() {
   const ses = session.fromPartition('persist:app');
   serveRenderer(ses);
@@ -146,9 +162,13 @@ async function createWindow() {
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   win.webContents.on('will-navigate', (e, url) => { if (!url.startsWith(`${APP_ORIGIN}/`)) e.preventDefault(); });
   win.webContents.on('console-message', (e, ...legacy) => log.write('ui', [e.message ?? legacy[1]]));
+  // The page holds back closing and reloading while playlist changes are not saved (beforeunload).
+  win.webContents.on('will-prevent-unload', (e) => { if (leaveUnsaved()) e.preventDefault(); });
   await win.loadURL(`${APP_ORIGIN}/index.html`);
   watchUserFiles(userDir, () => win && !win.isDestroyed() && win.webContents.send('user:changed'));
 }
+
+if (!app.requestSingleInstanceLock()) app.exit(0);
 
 app.whenReady().then(async () => {
   // Minimal menu (hidden, Alt shows it): keeps Ctrl+R and the dev tools, leaves zoom keys to the app.
@@ -157,9 +177,31 @@ app.whenReady().then(async () => {
     { role: 'editMenu', label: 'Édition' },
   ]));
   registerIpc();
-  await components.whenReady(); // castLabs: Widevine CDM is downloaded into userData on first run
+  // castLabs: Widevine CDM is downloaded into userData on first run. Without it the app opens, but cannot play.
+  let widevineError = null;
+  try { await components.whenReady(); } catch (e) {
+    widevineError = e;
+    console.error('[widevine] installation impossible :', e.message, ...(e.errors || []).map((x) => x.message));
+  }
   console.log('[widevine]', JSON.stringify(components.status()));
   await createWindow();
+  if (widevineError) {
+    dialog.showMessageBox(win, {
+      type: 'warning',
+      message: 'Widevine n’a pas pu être installé : la lecture ne marchera pas.',
+      detail: 'Vérifie ta connexion Internet, puis relance l’application.',
+    });
+  }
+}).catch((e) => {
+  console.error('[démarrage]', e);
+  dialog.showErrorBox('Impossible de démarrer', e.message);
+  app.exit(1);
+});
+
+// One instance only: two would write to the same data at the same time.
+app.on('second-instance', () => {
+  if (win?.isMinimized()) win.restore();
+  win?.focus();
 });
 
 app.on('window-all-closed', () => app.quit());

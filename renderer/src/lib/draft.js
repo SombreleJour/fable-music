@@ -10,9 +10,22 @@ export function withKeys(tracks) {
 // Fresh list from Apple, reusing the keys already on screen so the selection and scroll position survive.
 let added = 0;
 export function mergeKeys(shown, fresh) {
-  const free = new Map();
-  for (const t of shown) free.set(t.id, [...(free.get(t.id) || []), t.key]);
-  return fresh.map((t) => ({ ...t, key: free.get(t.id)?.shift() ?? `${t.id}#+${++added}` }));
+  const keys = new Array(fresh.length);
+  const used = new Set();
+  // By id first; then by catalog id, since Apple may give a saved track another library id.
+  for (const idOf of [(t) => t.id, (t) => t.attributes?.playParams?.catalogId]) {
+    const free = new Map();
+    for (const t of shown) {
+      const id = idOf(t);
+      if (!id || used.has(t.key)) continue;
+      if (free.has(id)) free.get(id).push(t.key); else free.set(id, [t.key]);
+    }
+    fresh.forEach((t, i) => {
+      keys[i] ??= free.get(idOf(t))?.shift();
+      if (keys[i]) used.add(keys[i]);
+    });
+  }
+  return fresh.map((t, i) => ({ ...t, key: keys[i] ?? `${t.id}#+${++added}` }));
 }
 
 export function createDraft(items) {

@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { EFFECTS, normalizeChain, clampParams, defaultChain, anyEnabled, DEFAULT_ORDER } from '../renderer/src/lib/effects.js';
-import { writeUserFile, readUserFileText, resolveUserFile, deleteUserFile, listUserFiles, resetUserFiles } from '../main/userfiles.js';
+import { readUserFiles, writeUserFile, readUserFileText, resolveUserFile, deleteUserFile, listUserFiles, resetUserFiles } from '../main/userfiles.js';
 import { catalogIdOf, albumIdFromUrl, resolveSong } from '../renderer/src/api/resolve.js';
 import { setAuth } from '../renderer/src/api/client.js';
 
@@ -125,4 +125,14 @@ test('withDateFallback: lightest query first, next variant on refusal, 401 never
   await assert.rejects(withDateFallback(async () => { calls++; throw new AuthError('401'); }), AuthError);
   assert.equal(calls, 1);
   await assert.rejects(withDateFallback(async () => { throw new Error('down'); }), /down/);
+});
+
+test('user files: a file that is not a JSON object is reported, the defaults apply', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'user-'));
+  try {
+    fs.writeFileSync(path.join(dir, 'config.json'), 'null');
+    fs.writeFileSync(path.join(dir, 'layout.json'), '[]');
+    const r = readUserFiles(dir);
+    assert.deepEqual([r.config, r.layout, r.keybindings, r.errors.length], [{}, {}, {}, 2]);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });

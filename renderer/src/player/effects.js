@@ -207,7 +207,8 @@ let silentSince = 0;
 export function startGuard(onBlocked) {
   const timer = setInterval(() => {
     const p = get(player);
-    if (!source || !p.playing || p.time < 1) { silentSince = 0; return; }
+    // Volume 0 is silent here too: it says nothing about the DRM.
+    if (!source || !p.playing || p.time < 1 || p.volume === 0) { silentSince = 0; return; }
     if (level() > -140) { silentSince = 0; return; }
     if (!silentSince) silentSince = Date.now();
     else if (Date.now() - silentSince > 4000) {

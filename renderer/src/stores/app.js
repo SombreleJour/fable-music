@@ -47,8 +47,13 @@ export async function loadPrefs() {
 let selfWriteUntil = 0;
 export const isSelfWrite = () => Date.now() < selfWriteUntil;
 export async function patchUserFile(name, patch) {
-  let current = {};
-  try { current = JSON.parse((await window.app.userRead(name)) || '{}'); } catch { /* broken file: rewrite it */ }
+  let current = null;
+  try { current = JSON.parse((await window.app.userRead(name)) || '{}'); } catch { /* refused below */ }
+  // Writing over a file with a typo would erase everything the user put in it.
+  if (!current || typeof current !== 'object' || Array.isArray(current)) {
+    toast(tr('{file} contient une erreur : corrige-le dans Réglages avancés. Rien n’a été modifié.', { file: `${name}.json` }), 'error');
+    return;
+  }
   selfWriteUntil = Date.now() + 1500;
   await window.app.userWrite(name, deepMerge(current, patch));
 }

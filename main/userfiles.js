@@ -4,7 +4,9 @@ import path from 'node:path';
 
 function readJson(file) {
   try {
-    return { value: JSON.parse(fs.readFileSync(file, 'utf8')) };
+    const value = JSON.parse(fs.readFileSync(file, 'utf8'));
+    if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('le fichier doit contenir un objet JSON { … }');
+    return { value };
   } catch (e) {
     return { value: {}, error: e.code === 'ENOENT' ? null : `${path.basename(file)} : ${e.message}` };
   }

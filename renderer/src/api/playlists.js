@@ -19,6 +19,14 @@ export async function peek(id) {
   return { meta, signature: JSON.stringify([a?.lastModifiedDate, a?.name, a?.description?.standard, page?.meta?.total]) };
 }
 
+// undefined when Apple does not say.
+export const countTracks = async (id) => {
+  try { return (await am(`${P}/${id}/tracks`, { query: { limit: 1 } }))?.meta?.total; } catch (e) {
+    if (e.status === 404 && /no related resources/i.test(e.detail)) return 0;
+    throw e;
+  }
+};
+
 export async function create(name, description = '', items = [], parentId = ROOT) {
   const relationships = {};
   if (items.length) relationships.tracks = toPutBody(items);

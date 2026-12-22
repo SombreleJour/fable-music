@@ -11,6 +11,7 @@ import { tr, confirmT } from './i18n/index.js';
 import { shuffled, cleanMenu } from './lib/list.js';
 import { ROOT } from './lib/folders.js';
 import { markLibraryStale } from './stores/library.js';
+import { inTurn, noteAdded } from './lib/playlistsync.js';
 
 export const safe = (fn) => async (...args) => {
   try { return await fn(...args); } catch (e) { toast(e.message || String(e), 'error'); }
@@ -32,7 +33,12 @@ export const addToPlaylist = safe(async (tracks) => {
   const target = await pickPlaylist(tr('Ajouter {count} à…', { count: plural(tracks.length, 'morceau', 'morceaux') }));
   if (!target) return;
   if (target.create) return newPlaylist(tracks);
-  await pl.addTracks(target.id, tracks);
+  // Never while that playlist is being saved: the save replaces the whole list.
+  await inTurn(target.id, async () => {
+    const total = await pl.countTracks(target.id).catch(() => undefined);
+    await pl.addTracks(target.id, tracks);
+    noteAdded(target.id, tracks, total);
+  });
   touchPlaylist(target.id);
   toast(tr('{count} à « {name} »', { count: plural(tracks.length, 'morceau ajouté', 'morceaux ajoutés'), name: target.attributes.name }));
 });
@@ -47,10 +53,19 @@ export const addCatalogToLibrary = safe(async (tracks) => {
 
 const removeFromLibrary = safe(async (tracks) => {
   if (!confirmT('Supprimer {count} de ta bibliothèque ? Ils disparaîtront aussi de tes playlists, sur tous tes appareils.', { count: plural(tracks.length, 'morceau', 'morceaux') })) return;
-  for (const t of tracks) await library.removeFromLibrary('songs', t.id);
-  const gone = new Set(tracks.map((t) => t.id));
-  librarySongs.update((l) => l && l.filter((t) => !gone.has(t.id)));
-  touchPlaylist();
+  const gone = new Set();
+  try {
+    for (const t of tracks) {
+      await library.removeFromLibrary('songs', t.id).catch((e) => { if (e.status !== 404) throw e; }); // already gone
+      gone.add(t.id);
+    }
+  } finally {
+    // Cut short or not, the screen shows what was really removed.
+    if (gone.size) {
+      librarySongs.update((l) => l && l.filter((t) => !gone.has(t.id)));
+      touchPlaylist();
+    }
+  }
   toast(tr('{count} de la bibliothèque', { count: plural(tracks.length, 'morceau supprimé', 'morceaux supprimés') }));
 });
 

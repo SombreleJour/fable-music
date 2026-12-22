@@ -20,6 +20,7 @@
   import { setAuth, setOnAuthError } from './api/client.js';
   import { ensureLibrary } from './stores/library.js';
   import { autoRefresh } from './lib/refresh.js';
+  import { hasUnsaved, saveSoon, settleUnsaved } from './lib/unsaved.js';
   import {
     route, go, back, canGoBack, prefs, loadPrefs, loadPinned, userFileErrors, storefront, reloadPlaylists, toasts, toast, dialog,
     viewKeys, isSelfWrite, setZoom, stepZoom, popup, patchUserFile,
@@ -87,7 +88,12 @@
       // (Not earlier: boot() handles a refused session itself.)
       setOnAuthError(async () => {
         toast('Session Apple expirée : reconnexion…', 'error');
-        try { await window.app.signIn(); location.reload(); } catch (e) { fatal = e.message; }
+        try {
+          const s = await window.app.signIn();
+          // Unsaved changes may hold the reload back: they need the new session to be saved.
+          setAuth({ developerToken: s.developerToken, userToken: s.cookies?.['media-user-token'] });
+          location.reload();
+        } catch (e) { fatal = e.message; }
       });
     } catch (e) {
       fatal = e.message || String(e);
@@ -102,6 +108,7 @@
 
   async function switchAccount() {
     if (!confirmT('Changer de compte Apple ? Tu seras déconnecté, puis la fenêtre de connexion Apple s’ouvrira.')) return;
+    await settleUnsaved(); // needs the session about to be closed
     await window.app.switchAccount();
     localStorage.clear();
     location.reload();
@@ -109,10 +116,22 @@
 
   async function signOut() {
     if (!confirmT('Se déconnecter d’Apple Music dans ce client ?')) return;
+    await settleUnsaved();
     await window.app.signOut();
     localStorage.clear();
     location.reload();
   }
+
+  // Closing or reloading: the main process then asks whether to leave (see will-prevent-unload).
+  function onBeforeUnload(e) {
+    if (!hasUnsaved()) return;
+    saveSoon();
+    e.preventDefault();
+  }
+
+  let clicked = null; // the button that got the focus from the mouse (:focus-visible also turns on at the first key)
+  const onPointerDown = (e) => { clicked = e.target.closest?.('button') ?? null; };
+  const onFocusIn = (e) => { if (e.target !== clicked) clicked = null; };
 
   function onKeydown(e) {
     const action = actionFor(e, $prefs.keybindings);
@@ -123,6 +142,8 @@
     if (tagName === 'INPUT' || tagName === 'TEXTAREA' || isContentEditable) return;
     if ($dialog) return;
     if (!action) return;
+    // Reached with the keyboard, a button keeps Space and Enter for itself; after a mouse click, Space still plays.
+    if ((e.key === ' ' || e.key === 'Enter') && (tagName === 'SELECT' || (tagName === 'BUTTON' && e.target !== clicked))) return;
     if (action === 'queue') { e.preventDefault(); queueOpen = !queueOpen; return; }
     if (viewKeys.handler?.(action)) return e.preventDefault();
     const global = { playPause: toggle, next, previous, back, search: () => go('search') };
@@ -130,7 +151,7 @@
   }
 </script>
 
-<svelte:window onkeydown={onKeydown} onmouseup={(e) => e.button === 3 && back()} />
+<svelte:window onpointerdowncapture={onPointerDown} onfocusin={onFocusIn} onbeforeunload={onBeforeUnload} onkeydown={onKeydown} onmouseup={(e) => e.button === 3 && back()} />
 
 {#if fatal}
   <div class="splash">
