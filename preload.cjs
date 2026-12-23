@@ -16,6 +16,7 @@ contextBridge.exposeInMainWorld('app', {
   userWrite: (name, data) => ipcRenderer.invoke('user:write', name, data),
   userDelete: (name) => ipcRenderer.invoke('user:delete', name),
   userList: () => ipcRenderer.invoke('user:list'),
+  pickColor: () => ipcRenderer.invoke('color:pick'),
   advanced: {
     diagnostics: () => ipcRenderer.invoke('advanced:diagnostics'),
     clearCache: (what) => ipcRenderer.invoke('advanced:clear-cache', what),

@@ -4,7 +4,7 @@ Le plus simple : **Options → Réglages** dans l'application. Tout ce qui y est
 
 | Fichier | Rôle |
 |---|---|
-| `config.json` | thème, couleur d'accent, taille du texte, langue, qualité audio, volume (départ / mémorisé), lecture automatique, chaîne d'effets audio (`audioEffects`), enregistrement auto des playlists, page NEW, journal verbeux |
+| `config.json` | thème, couleur secondaire (`accent`), taille du texte, langue, qualité audio, volume (départ / mémorisé), lecture automatique, chaîne d'effets audio (`audioEffects`), enregistrement auto des playlists, page NEW, journal verbeux |
 | `layout.json` | taille de fenêtre (au démarrage), barre latérale `left`/`right` et largeur, densité (`rowHeight`), taille des pochettes, colonnes des listes (`index`, `artwork`, `title`, `artist`, `album`, `dateAdded`, `duration`, ou n'importe quel attribut Apple comme `genreNames`, `releaseDate`, `composerName`, avec leur largeur en px ou en `fr`), largeur de la file d'attente (`queue.width`) |
 | `keybindings.json` | raccourcis : une touche ou une liste (`"Ctrl+Alt+Z"`, `"Alt+ArrowLeft"`, `"Space"`…). Par défaut : Ctrl+Z = page précédente, Ctrl+Alt+Z = annuler une modification de playlist, Ctrl+L = file d'attente, Ctrl +/−/0 = zoom |
 | `themes/*.css` | thèmes : surcharge des variables de `renderer/theme/default.css` ou de n'importe quel sélecteur |

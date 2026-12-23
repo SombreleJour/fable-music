@@ -5,6 +5,7 @@
   import { comboOf, DEFAULTS } from '../../lib/config.js';
   import { COLUMN_LABELS, hiddenColumns, showColumn, hideColumn } from '../../lib/columns.js';
   import { safe } from '../../actions.js';
+  import ColorPicker from '../../components/ColorPicker.svelte';
 
   let themes = $state([]);
   onMount(async () => { themes = (await window.app.userList()).themes; });
@@ -66,11 +67,8 @@
     {#each themes as t}<option value={t}>{t.charAt(0).toUpperCase() + t.slice(1)}</option>{/each}
   </select>
 
-  <label for="accent">{$t("Couleur d’accent")}</label>
-  <div class="row-ctl">
-    <input id="accent" type="color" value={c.accent || '#fa586a'} onchange={(e) => setConfig({ accent: e.currentTarget.value })} />
-    {#if c.accent}<button class="small" onclick={() => setConfig({ accent: '' })}>{$t("Couleur du thème")}</button>{/if}
-  </div>
+  <label for="accent">{$t("Couleur secondaire")}</label>
+  <ColorPicker id="accent" />
 
   <label for="font">{$t("Taille du texte")}</label>
   <div class="row-ctl">

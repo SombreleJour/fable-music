@@ -267,7 +267,28 @@ select {
 }
 select option { background: var(--color-surface-2); color: var(--color-text); }
 input[type='checkbox'], input[type='radio'] { accent-color: var(--color-accent); width: 16px; height: 16px; }
-input[type='color'] { width: 44px; height: 30px; padding: 2px; background: var(--color-surface-2); border: 1px solid var(--color-border); border-radius: var(--radius-small); cursor: pointer; }
+/* Color panel (Settings → Interface) */
+.color-field { position: relative; }
+.color-swatch { display: block; width: 64px; height: 32px; padding: 0; background: var(--color-accent); }
+.color-panel {
+  position: absolute; top: calc(100% + 8px); left: 0; z-index: 10; width: min(380px, calc(100vw - var(--sidebar-width) - 60px));
+  display: flex; flex-direction: column; gap: 14px; padding: 16px;
+  background: var(--color-surface); border: 1px solid var(--color-border); border-radius: var(--radius); box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
+}
+.color-presets { display: grid; grid-template-columns: repeat(6, 1fr); gap: 8px; }
+.color-presets button { height: 34px; padding: 0; }
+.color-presets button.on { outline: 2px solid var(--color-text); outline-offset: 2px; }
+.color-square { position: relative; height: 200px; border-radius: var(--radius-small); cursor: crosshair; touch-action: none; }
+.color-square:focus-visible, .form input.color-hue:focus-visible { outline: 2px solid var(--color-text); outline-offset: 2px; }
+.color-square span { position: absolute; width: 22px; height: 22px; margin: -11px; border: 3px solid #fff; border-radius: 50%; box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.6); pointer-events: none; }
+.form input.color-hue { appearance: none; width: 100%; height: 22px; margin: 0; border-radius: 11px; cursor: pointer; background: linear-gradient(to right, #f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00); }
+.color-hue::-webkit-slider-thumb { appearance: none; width: 26px; height: 26px; border: 3px solid #fff; border-radius: 50%; background: var(--hue); box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.6); }
+.color-values { display: flex; align-items: center; gap: 12px; }
+.color-compare { display: flex; flex: 1; height: 34px; border: 1px solid var(--color-border); border-radius: var(--radius-small); overflow: hidden; }
+.color-compare span { flex: 1; }
+.color-values input { width: 110px; font-family: ui-monospace, monospace; }
+.color-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.color-actions .close { margin-left: auto; }
 input:disabled, select:disabled { opacity: 0.5; }
 ::-webkit-scrollbar { width: 10px; height: 10px; }
 ::-webkit-scrollbar-thumb { background: var(--color-border); border-radius: 5px; }

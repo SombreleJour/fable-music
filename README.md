@@ -18,7 +18,7 @@ Client de bureau **non officiel** pour Apple Music sous Linux. Il est construit 
 - **Filtres** qui tolèrent les accents, l'ordre des mots et les fautes de frappe ; colonnes à organiser depuis les en-têtes.
 - **Recherche**, page **NEW** (sorties des artistes favoris), **file d'attente** modifiable.
 - **Réglages** :
-  - interface : thèmes, accent, densité, colonnes, raccourcis, zoom, langue FR/EN ;
+  - interface : thèmes, couleur secondaire, densité, colonnes, raccourcis, zoom, langue FR/EN ;
   - audio et chaîne d'effets façon EasyEffects ;
   - réglages avancés : diagnostic, caches, console API en lecture seule.
 - **Qualité** : 256 kbit/s AAC, le maximum du lecteur web d'Apple.

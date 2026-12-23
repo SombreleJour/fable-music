@@ -1,5 +1,9 @@
 # Journal des modifications
 
+## À venir
+- **Couleur secondaire** (ex-« Couleur d'accent ») : grand panneau avec douze couleurs proposées, un carré d'intensité et de luminosité et une barre de teintes, appliqué en direct.
+- **Pipette** : elle fonctionne sous Wayland et relève une couleur n'importe où à l'écran, avec l'outil du système (GNOME).
+
 ## 1.2.0
 - **Connexion avec l'iPhone** : « Se connecter avec un iPhone » fonctionne. Un QR code s'affiche, et le Bluetooth doit être activé sur l'ordinateur et sur l'iPhone.
 - **Fenêtre de connexion** : les pages d'Apple n'ont accès qu'à leurs propres cookies (ni caméra, ni position, ni notifications).

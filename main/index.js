@@ -5,6 +5,7 @@ import { pathToFileURL } from 'node:url';
 import { getDeveloperToken } from './token.js';
 import { appleCookies, signIn, signOut } from './auth.js';
 import { setupAppleHeaders } from './session.js';
+import { pickColor } from './colorpick.js';
 import {
   readUserFiles, watchUserFiles, writeUserFile, readUserFileText, deleteUserFile, listUserFiles, resetUserFiles, seedUserDir,
 } from './userfiles.js';
@@ -83,6 +84,7 @@ function registerIpc() {
   handle('user:write', (name, data) => writeUserFile(userDir, name, data));
   handle('user:delete', (name) => deleteUserFile(userDir, name));
   handle('user:list', () => listUserFiles(userDir));
+  handle('color:pick', () => pickColor());
 
   // --- Advanced settings: diagnostics, caches, dev tools ---
   handle('advanced:diagnostics', async () => {

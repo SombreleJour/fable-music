@@ -139,7 +139,7 @@
 
   let clicked = null; // the button that got the focus from the mouse (:focus-visible also turns on at the first key)
   // Menus and dialogs give the focus back to that button: what happens inside them does not count.
-  const inOverlay = (e) => !!e.target.closest?.('.menu, .backdrop');
+  const inOverlay = (e) => !!e.target.closest?.('.menu, .backdrop, .color-panel');
   const onPointerDown = (e) => { if (!inOverlay(e)) clicked = e.target.closest?.('button') ?? null; };
   const onFocusIn = (e) => { if (!inOverlay(e) && e.target !== clicked) clicked = null; };
 
