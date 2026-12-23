@@ -3,7 +3,7 @@
   "productName": "Fable Music",
   "desktopName": "fable-music.desktop",
   "private": true,
-  "version": "1.2.0",
+  "version": "1.2.1",
   "description": "Client Apple Music de bureau pour Linux (non officiel).",
   "author": {
     "name": "SombreleJour",

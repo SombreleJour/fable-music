@@ -4,9 +4,11 @@ import { allParallel } from '../api/client.js';
 import { withKeys } from '../lib/draft.js';
 import { librarySongs } from './app.js';
 import { withDateFallback, withAddedDate } from '../api/library.js';
+import { noteFirstSeen, withFirstSeen } from '../lib/firstseen.js';
 import { tr } from '../i18n/index.js';
 
 const CACHE_KEY = 'library-songs';
+const SEEN_KEY = 'first-seen';
 export const libraryStatus = writable(''); // progress text, '' when idle
 
 let loading = null;
@@ -28,7 +30,12 @@ export function ensureLibrary({ force = false } = {}) {
       const list = await withDateFallback((query) => allParallel('/v1/me/library/songs', query, (n, total) => {
         libraryStatus.set(`${label} ${n}${total ? ` / ${total}` : ''}`);
       }, { concurrency: 2 }));
-      const plain = list.map(withAddedDate); // also drops the included albums: the cache stays small
+      const dated = list.map(withAddedDate); // also drops the included albums: the cache stays small
+      // Compared with the list on disk, not the one on screen: actions change the latter.
+      const [prior, seen] = [await window.app.cacheGet(CACHE_KEY), await window.app.cacheGet(SEEN_KEY)];
+      const notes = noteFirstSeen(dated, prior?.list, seen, new Date().toISOString());
+      await window.app.cacheSet(SEEN_KEY, notes);
+      const plain = withFirstSeen(dated, notes);
       await window.app.cacheSet(CACHE_KEY, { at: Date.now(), list: plain });
       librarySongs.set(withKeys(plain));
       refreshedThisSession = true;
@@ -46,3 +53,8 @@ export function ensureLibrary({ force = false } = {}) {
 export function markLibraryStale() {
   refreshedThisSession = false;
 }
+
+// The tracks of a playlist, with the days noted here for those Apple does not date.
+export const withNotedDates = async (tracks) => (
+  tracks.every((t) => t.attributes?.dateAdded) ? tracks : withFirstSeen(tracks, await window.app.cacheGet(SEEN_KEY))
+);

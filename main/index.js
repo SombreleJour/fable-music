@@ -32,8 +32,8 @@ protocol.registerSchemesAsPrivileged([
 
 let win = null;
 // Account-bound caches: dropped when switching Apple account.
-const ACCOUNT_CACHES = ['library-songs', 'favorite-artists', 'pinned-playlists'];
-// The pins are kept on sign-out: nothing can rebuild them, and another account does not see them.
+const ACCOUNT_CACHES = ['library-songs', 'favorite-artists', 'pinned-playlists', 'first-seen'];
+// The pins and the noted dates are kept on sign-out: nothing can rebuild them, and another account does not see them.
 const REBUILT_CACHES = ['library-songs', 'favorite-artists'];
 const dropCache = (key) => fs.rmSync(path.join(cacheDir, `${key}.json`), { force: true });
 

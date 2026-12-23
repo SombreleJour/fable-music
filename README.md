@@ -27,7 +27,7 @@ Client de bureau **non officiel** pour Apple Music sous Linux. Il est construit 
 
 ### Ubuntu, Debian, Mint, Pop!_OS (paquet .deb)
 ```bash
-sudo apt install ./fable-music_1.2.0_amd64.deb
+sudo apt install ./fable-music_1.2.1_amd64.deb
 ```
 Pour une mise à jour, la même commande remplace l'ancienne version, sans toucher à tes données ni à ta session.
 
@@ -35,8 +35,8 @@ L'application apparaît dans le menu sous le nom **Fable Music** ; on peut aussi
 
 ### Autres distributions (archive .tar.gz)
 ```bash
-tar xzf fable-music-1.2.0.tar.gz
-cd fable-music-1.2.0
+tar xzf fable-music-1.2.1.tar.gz
+cd fable-music-1.2.1
 ./fable-music
 ```
 

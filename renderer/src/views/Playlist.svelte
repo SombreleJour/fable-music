@@ -8,6 +8,7 @@
   } from '../lib/draft.js';
   import { selectAll, clearSelection, pruneSelection } from '../lib/selection.js';
   import { prefs, toast, playlists, reloadPlaylists, noteChange, viewKeys, pinned, touched } from '../stores/app.js';
+  import { withNotedDates } from '../stores/library.js';
   import { player, playTracks } from '../player/musickit.js';
   import { trackMenu, playShuffled, safe } from '../actions.js';
   import { playlistMenu } from '../playlistActions.js';
@@ -22,6 +23,7 @@
   // Fixed for the life of the page: once the page is left, the prop already names the next playlist.
   // svelte-ignore state_referenced_locally
   const id = shownId;
+  const readTracks = async (onPage) => withNotedDates(await pl.tracks(id, onPage));
 
   let meta = $state(null);
   let loaded = $state(false);
@@ -59,7 +61,7 @@
       nameInput = meta.attributes.name;
       descInput = meta.attributes.description?.standard ?? '';
       // Every page is loaded before editing: the PUT replaces the whole list.
-      const items = withKeys(await pl.tracks(id, (p) => (progress = p.length)));
+      const items = withKeys(await readTracks((p) => (progress = p.length)));
       saved = items;
       draft = createDraft(items);
       signature = first.signature;
@@ -91,7 +93,7 @@
       const now = await pl.peek(id);
       if (!now.meta?.attributes?.name) throw new Error(tr('Cette playlist n’existe plus.'));
       if (!full && now.signature === signature) return false;
-      const read = await pl.tracks(id);
+      const read = await readTracks();
       reading = false;
       if (isOldList(id, read)) return false; // Apple does not show the last save yet
       const fresh = mergeKeys(before.items, read);
@@ -228,7 +230,7 @@
     let fresh;
     for (const ms of REREAD_AFTER_ADD_MS) {
       await pause(ms);
-      fresh = await pl.tracks(id);
+      fresh = await readTracks();
       if (!awaitsAddition(id, fresh)) break;
       fresh = null;
     }
@@ -247,7 +249,7 @@
       if (closed || deleted || saveQueued) return; // nothing to show, or a newer save follows
       try {
         const now = await pl.peek(id);
-        fresh = await pl.tracks(id);
+        fresh = await readTracks();
         signature = now.signature;
       } catch (e) {
         console.warn('[playlist] enregistrée, relecture impossible :', e.message);
